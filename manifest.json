@@ -4,7 +4,7 @@
   "name": "mood",
   "version": "0.1.0",
   "author": "0xBreadguy",
-  "description": "Music beneath your work. One bar item that shows the mood and whether it's playing, and is also the control. It streams openly licensed tracks one at a time, on demand, and starts nothing by itself.",
+  "description": "Background music that lives in your bar. Pick a mood, hit play, and get back to work. 13 moods and 451 free tracks, streamed one at a time. Nothing plays until you click it.",
   "kinds": [
     "service",
     "bar-widget"

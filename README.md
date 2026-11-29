@@ -34,7 +34,7 @@ until you ask.
 Right-click the bar item for all 13 moods, manual controls, and settings —
 including picking a custom highlight color straight off your screen:
 
-![The mood popup: first-open bar controls, manual controls, and custom highlight settings](preview.png)
+![The mood popup: first-open bar controls, manual controls, and custom highlight settings](docs/popup.png)
 
 Three motion styles follow the plugin's own audio (never system sound):
 **Resonance**, **Impulse**, or **Steady** (`0%` shell CPU):
