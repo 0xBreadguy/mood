@@ -5,7 +5,8 @@ byte ranges the way the real servers were seen to.
 
     python3 -m unittest discover -s test
 """
-import importlib.util, io, json, os, sys, tempfile, threading, unittest, zipfile, zlib
+import importlib.util, io, json, os, signal, struct, subprocess, sys, tempfile, threading, time, unittest, zipfile, zlib
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -282,6 +283,113 @@ class Slice(unittest.TestCase):
         got = b"".join(fetch.track_zip(zip_spec(archive, name, start=0.5), Server({ZIP_URL: archive}).open))
         self.assertEqual(got, TRACKS[name][len(TRACKS[name]) // 2:])
 
+    def _raw_zip_entry(self, name, comp, size, crc, method=8, flags=0):
+        """Build a minimal single-entry local header + payload for edge-case ZIP tests."""
+        nb = name.encode("utf-8")
+        lh_crc, lh_csize, lh_usize = (0, 0, 0) if (flags & 0x08) else (crc, len(comp), size)
+        head = struct.pack("<IHHHHHIIIHH", 0x04034B50, 20, flags, method, 0, 0,
+                           lh_crc, lh_csize, lh_usize, len(nb), 0) + nb
+        archive = head + comp
+        spec = {"kind": "zip", "url": ZIP_URL, "archive_size": len(archive), "name": name,
+                "header": 0, "offset": len(head), "length": len(comp), "method": method,
+                "crc32": f"{crc:08x}", "size": size, "start": 0.0}
+        return archive, spec
+
+    def test_a_member_that_unpacks_past_its_recorded_size_is_cut_off(self):
+        payload = b"\x00" * (8 * 1024 * 1024)
+        comp = zlib.compressobj(9, zlib.DEFLATED, -15)
+        deflated = comp.compress(payload) + comp.flush()
+        # Use data-descriptor flag (0x08) so local header sizes are 0 and streaming decompression is exercised.
+        archive, spec = self._raw_zip_entry("calm/bomb.mp3", deflated, size=40000, crc=0x12345678, flags=0x08)
+        for start in (0.0, 0.5):
+            with self.subTest(start=start):
+                yielded = []
+                with self.assertRaises(fetch.FetchError) as cm:
+                    for piece in fetch.track_zip(dict(spec, start=start), Server({ZIP_URL: archive}).open):
+                        self.assertLessEqual(len(piece), fetch.CHUNK)
+                        yielded.append(piece)
+                self.assertEqual(cm.exception.kind, "changed")
+                self.assertLessEqual(sum(len(p) for p in yielded), 40000)
+
+    def test_no_single_unpack_call_is_unbounded(self):
+        payload = b"\x00" * (fetch.CHUNK * 5 + 123)
+        comp = zlib.compressobj(9, zlib.DEFLATED, -15)
+        deflated = comp.compress(payload) + comp.flush()
+        archive, spec = self._raw_zip_entry("calm/zeros.mp3", deflated, size=len(payload),
+                                            crc=zlib.crc32(payload), flags=0x08)
+        real_decomp = zlib.decompressobj
+        max_out = [0]
+
+        class CheckedInflate:
+            def __init__(self, wbits):
+                self._d = real_decomp(wbits)
+
+            def decompress(self, data, max_length=0):
+                assert 0 < max_length <= fetch.CHUNK, f"unexpected max_length={max_length}"
+                out = self._d.decompress(data, max_length)
+                max_out[0] = max(max_out[0], len(out))
+                return out
+
+            def flush(self, *a):
+                raise AssertionError("inflate.flush() must not be called")
+
+            @property
+            def unconsumed_tail(self):
+                return self._d.unconsumed_tail
+
+            @property
+            def unused_data(self):
+                return self._d.unused_data
+
+            @property
+            def eof(self):
+                return self._d.eof
+
+        with mock.patch.object(fetch.zlib, "decompressobj", side_effect=CheckedInflate):
+            s = dict(spec)
+            pieces = list(fetch.track_zip(s, Server({ZIP_URL: archive}).open))
+            self.assertEqual(b"".join(pieces), payload)
+            self.assertTrue(s["verified"])
+            self.assertLessEqual(max_out[0], fetch.CHUNK)
+            self.assertGreater(len(pieces), 1)
+            half = b"".join(fetch.track_zip(dict(spec, start=0.5), Server({ZIP_URL: archive}).open))
+            self.assertEqual(half, payload[len(payload) // 2:])
+
+    def test_trailing_or_truncated_deflate_streams_are_changed(self):
+        payload = b"hello world" * 100
+        comp = zlib.compressobj(9, zlib.DEFLATED, -15)
+        deflated = comp.compress(payload) + comp.flush()
+        # Trailing junk inside declared member length
+        archive, spec = self._raw_zip_entry("calm/trail.mp3", deflated + b"JUNK", size=len(payload),
+                                            crc=zlib.crc32(payload), flags=0x08)
+        with self.assertRaises(fetch.FetchError) as cm:
+            list(fetch.track_zip(spec, Server({ZIP_URL: archive}).open))
+        self.assertEqual(cm.exception.kind, "changed")
+        # Truncated deflate stream (missing EOB) whose decoded prefix matches size & CRC
+        trunc = deflated[:-2]
+        prefix = zlib.decompressobj(-15).decompress(trunc)
+        archive2, spec2 = self._raw_zip_entry("calm/trunc.mp3", trunc, size=len(prefix),
+                                              crc=zlib.crc32(prefix), flags=0x08)
+        with self.assertRaises(fetch.FetchError) as cm:
+            list(fetch.track_zip(spec2, Server({ZIP_URL: archive2}).open))
+        self.assertEqual(cm.exception.kind, "changed")
+
+    def test_local_header_mismatches_and_wrong_range_end_are_refused(self):
+        archive = make_zip()
+        spec = zip_spec(archive, "calm/first-light.mp3")
+        # Wrong local header method / size / CRC caught before byte 0
+        with self.assertRaises(fetch.FetchError) as cm:
+            next(fetch.track_zip(dict(spec, size=spec["size"] + 1), Server({ZIP_URL: archive}).open))
+        self.assertEqual(cm.exception.kind, "changed")
+        # Wrong 206 range end
+        class ShortRange(Server):
+            def open(self, url, start=None, end=None):
+                body = self.files[url]
+                return Response(body[start:end], 206, {"Content-Range": f"bytes {start}-{end - 1}/{len(body)}"})
+        with self.assertRaises(fetch.FetchError) as cm:
+            next(fetch.track_zip(dict(spec), ShortRange({ZIP_URL: archive}).open))
+        self.assertEqual(cm.exception.kind, "changed")
+
 
 class Direct(unittest.TestCase):
     URL = "https://archive.org/download/item/A%20Song.mp3"
@@ -331,6 +439,50 @@ class Direct(unittest.TestCase):
             list(fetch.track_url(self.spec(), Server({self.URL: self.DATA}, cut=1000).open))
         self.assertEqual(cm.exception.kind, "offline")
 
+    def test_resumed_direct_transfer_enforces_exact_tail_size_and_range(self):
+        with self.assertRaises(fetch.FetchError) as cm:
+            list(fetch.track_url(self.spec(start=0.5), Server({self.URL: self.DATA}, cut=1000).open))
+        self.assertEqual(cm.exception.kind, "offline")
+
+        class BadRangeEnd(Server):
+            def open(self, url, start=None, end=None):
+                body = self.files[url]
+                return Response(body[start:len(body) - 1], 206,
+                                {"Content-Range": f"bytes {start}-{len(body) - 2}/{len(body)}"})
+        with self.assertRaises(fetch.FetchError) as cm:
+            next(fetch.track_url(self.spec(start=0.5), BadRangeEnd({self.URL: self.DATA}).open))
+        self.assertEqual(cm.exception.kind, "changed")
+
+        class OverlongTail(Server):
+            def open(self, url, start=None, end=None):
+                body = self.files[url]
+                return Response(body[start:] + b"extra", 206,
+                                {"Content-Range": f"bytes {start}-{len(body) - 1}/{len(body)}"})
+        with self.assertRaises(fetch.FetchError) as cm:
+            list(fetch.track_url(self.spec(start=0.5), OverlongTail({self.URL: self.DATA}).open))
+        self.assertEqual(cm.exception.kind, "changed")
+
+        class BadLengthHeader(Server):
+            def open(self, url, start=None, end=None):
+                return Response(self.files[url], 200, {"Content-Length": "bogus"})
+        with self.assertRaises(fetch.FetchError) as cm:
+            next(fetch.track_url(self.spec(), BadLengthHeader({self.URL: self.DATA}).open))
+        self.assertEqual(cm.exception.kind, "changed")
+
+        # Range-ignored 200 fallback reads the whole file and verifies its CRC
+        spec = self.spec(start=0.5, crc32="deadbeef")
+        got = b"".join(fetch.track_url(spec, Server({self.URL: self.DATA}, ranges=False).open))
+        self.assertEqual(got, self.DATA[45000:])
+        self.assertFalse(spec["verified"])
+
+        # Unsolicited 206 when skip == 0 must still validate Content-Range
+        class Unsolicited206(Server):
+            def open(self, url, start=None, end=None):
+                return Response(self.files[url], 206, {"Content-Range": f"bytes 10-{len(self.files[url]) - 1}/{len(self.files[url])}"})
+        with self.assertRaises(fetch.FetchError) as cm:
+            next(fetch.track_url(self.spec(), Unsolicited206({self.URL: self.DATA}).open))
+        self.assertEqual(cm.exception.kind, "changed")
+
 
 class Failures(unittest.TestCase):
     def test_unreachable_is_offline_and_an_answer_with_an_error_is_the_source(self):
@@ -377,6 +529,29 @@ class Pipe(unittest.TestCase):
         self.assertEqual(lines[-1]["bytes"], 100000)
         self.assertGreaterEqual(lines[-1]["cost"]["peakKb"], 1000, "it says what it cost")
 
+    def test_final_chunk_arriving_right_after_get_timeout_is_not_dropped(self):
+        real_queue = fetch.queue.Queue
+
+        class RacyQueue(real_queue):
+            def __init__(self, *a, **kw):
+                super().__init__(*a, **kw)
+                self._injected = False
+
+            def get(self, block=True, timeout=None):
+                if not self._injected:
+                    self._injected = True
+                    # Simulate a timeout right before the producer finishes and sets done.
+                    time.sleep(0.15)
+                    raise fetch.queue.Empty()
+                return super().get(block=block, timeout=timeout)
+
+        data = [b"HEAD" * 100, b"TAIL" * 100]
+        with mock.patch.object(fetch.queue, "Queue", RacyQueue):
+            code, got, lines, left = self.go(lambda spec: iter(data))
+        self.assertEqual((code, got, left), (0, b"".join(data), False))
+        self.assertEqual(lines[-1]["ev"], "done")
+        self.assertEqual(lines[-1]["bytes"], len(b"".join(data)))
+
     def test_a_failure_part_way_is_reported_with_what_was_sent(self):
         def source(spec):
             yield b"x" * 1000
@@ -386,9 +561,281 @@ class Pipe(unittest.TestCase):
         self.assertEqual(lines[-1], {"ev": "error", "kind": "offline", "detail": "the transfer ended early", "bytes": 1000})
 
     def test_a_reader_that_walks_away_is_not_an_error(self):
-        code, got, lines, left = self.go(lambda spec: iter([noise(200000, 3)] * 8), read=False)
+        closed = threading.Event()
+
+        def source(spec):
+            try:
+                while True:
+                    yield noise(fetch.CHUNK, 3)
+            finally:
+                closed.set()
+
+        code, got, lines, left = self.go(source, read=False)
         self.assertEqual((code, left), (0, False))
         self.assertNotIn("error", [m["ev"] for m in lines])
+        self.assertTrue(closed.wait(2.0), "producer generator was closed on reader departure")
+
+    def test_a_slow_reader_holds_the_download_back(self):
+        release = threading.Event()
+        opened = threading.Event()
+        produced = [0]
+        total_chunks = fetch.QUEUE_CHUNKS * 4
+        chunk = b"a" * fetch.CHUNK
+
+        def source(spec):
+            for _ in range(total_chunks):
+                produced[0] += 1
+                yield chunk
+
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "mood", "1.fifo")
+            got, lines = [], []
+
+            def reader():
+                while not os.path.exists(path):
+                    time.sleep(0.01)
+                with open(path, "rb") as f:
+                    opened.set()
+                    release.wait(5.0)
+                    got.append(f.read())
+
+            def monitor():
+                opened.wait(5.0)
+                time.sleep(0.25)
+                self.held_count = produced[0]
+                release.set()
+
+            self.held_count = 0
+            r = threading.Thread(target=reader)
+            m = threading.Thread(target=monitor)
+            r.start()
+            m.start()
+            with mock.patch.object(fetch, "say", side_effect=lambda **msg: lines.append(msg)):
+                code = fetch.run({"kind": "url"}, path, analyze=False, source=source)
+            r.join(5.0)
+            m.join(5.0)
+            # Producer may fill QUEUE_CHUNKS plus kernel pipe buffer (~2 chunks) and 1 in-flight piece,
+            # well below total_chunks.
+            self.assertLessEqual(self.held_count, fetch.QUEUE_CHUNKS + 6)
+            self.assertEqual(code, 0)
+            self.assertEqual(len(b"".join(got)), total_chunks * fetch.CHUNK)
+            self.assertEqual(lines[-1]["ev"], "done")
+
+    def test_a_player_that_never_opens_stops_the_download(self):
+        closed = threading.Event()
+
+        def source(spec):
+            try:
+                while True:
+                    yield b"z" * fetch.CHUNK
+            finally:
+                closed.set()
+
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "mood", "1.fifo")
+            lines = []
+            with mock.patch.object(fetch, "OPEN_WAIT", 0.2), \
+                 mock.patch.object(fetch, "say", side_effect=lambda **msg: lines.append(msg)):
+                code = fetch.run({"kind": "url"}, path, analyze=False, source=source)
+            self.assertEqual(code, 4)
+            self.assertFalse(os.path.exists(path))
+            self.assertEqual(lines[-1]["ev"], "error")
+            self.assertEqual(lines[-1]["kind"], "player")
+            self.assertTrue(closed.wait(2.0), "producer stopped after open_pipe timeout")
+
+    def test_source_failure_while_queue_is_full_drains_and_reports_error(self):
+        release = threading.Event()
+        filled = threading.Event()
+        n_chunks = fetch.QUEUE_CHUNKS + 3
+        chunk = b"q" * fetch.CHUNK
+
+        def source(spec):
+            for i in range(n_chunks):
+                if i == fetch.QUEUE_CHUNKS:
+                    filled.set()
+                yield chunk
+            raise fetch.FetchError("offline", "connection dropped")
+
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "mood", "1.fifo")
+            got, lines = [], []
+
+            def reader():
+                while not os.path.exists(path):
+                    time.sleep(0.01)
+                with open(path, "rb") as f:
+                    filled.wait(3.0)
+                    release.wait(3.0)
+                    got.append(f.read())
+
+            r = threading.Thread(target=reader)
+            r.start()
+            release.set()
+            with mock.patch.object(fetch, "say", side_effect=lambda **msg: lines.append(msg)):
+                code = fetch.run({"kind": "url"}, path, analyze=False, source=source)
+            r.join(5.0)
+            self.assertEqual(code, 2)
+            self.assertEqual(len(b"".join(got)), n_chunks * fetch.CHUNK)
+            self.assertEqual(lines[-1], {"ev": "error", "kind": "offline",
+                                         "detail": "connection dropped", "bytes": n_chunks * fetch.CHUNK})
+
+    def test_sigterm_while_writer_is_stalled_exits_promptly(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "mood", "1.fifo")
+            script = (
+                "import importlib.util, sys\n"
+                f"s = importlib.util.spec_from_file_location('mf', {os.path.join(ROOT, 'plugin/bin/mood_fetch.py')!r})\n"
+                "m = importlib.util.module_from_spec(s); s.loader.exec_module(m)\n"
+                "def src(spec):\n"
+                "    while True:\n"
+                "        yield b'x' * m.CHUNK\n"
+                f"sys.exit(m.run({{'kind': 'url'}}, {path!r}, False, source=src))\n"
+            )
+            proc = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, text=True)
+            try:
+                ready = proc.stdout.readline()
+                self.assertIn('"ready"', ready)
+                with open(path, "rb") as f:
+                    # Do not drain: let writer block on a full pipe buffer.
+                    first = proc.stdout.readline()
+                    self.assertIn('"first"', first)
+                    time.sleep(0.15)
+                    t0 = time.monotonic()
+                    proc.send_signal(signal.SIGTERM)
+                    rc = proc.wait(timeout=3.0)
+                    elapsed = time.monotonic() - t0
+                out = proc.stdout.read()
+                self.assertEqual(rc, 0)
+                self.assertLess(elapsed, 2.5)
+                self.assertNotIn('"done"', out)
+                self.assertFalse(os.path.exists(path))
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=2.0)
+                proc.stdout.close()
+                proc.stderr.close()
+
+
+class AnalyzerTests(unittest.TestCase):
+    def _run_with_fake_ffmpeg(self, py_code):
+        """Return a mock Popen factory running `py_code` under python3."""
+        real_popen = subprocess.Popen
+
+        def fake_popen(cmd, **kwargs):
+            return real_popen([sys.executable, "-c", py_code], **kwargs)
+        return fake_popen
+
+    def test_a_stalled_analysis_is_dropped_not_waited_for(self):
+        lines = []
+        with mock.patch.object(fetch.shutil, "which", side_effect=lambda x: "/bin/true" if x == "ffmpeg" else None), \
+             mock.patch.object(fetch.subprocess, "Popen", side_effect=self._run_with_fake_ffmpeg("import time; time.sleep(30)")), \
+             mock.patch.object(fetch, "ANALYZER_WAIT", 0.25), \
+             mock.patch.object(fetch, "QUEUE_CHUNKS", 2), \
+             mock.patch.object(fetch, "say", side_effect=lambda **msg: lines.append(msg)):
+            a = fetch.Analyzer()
+            stop = threading.Event()
+            t0 = time.monotonic()
+            for _ in range(30):
+                a.write(b"a" * fetch.CHUNK, stop)
+            elapsed = time.monotonic() - t0
+            a.finish(wait=1)
+        self.assertLess(elapsed, 2.0)
+        nofeatures = [m for m in lines if m["ev"] == "nofeatures"]
+        self.assertEqual(len(nofeatures), 1)
+        self.assertEqual(a.q.qsize(), 0)
+        self.assertIsNotNone(a.proc.poll())
+
+    def test_a_crashing_analysis_stops_queueing(self):
+        lines = []
+        with mock.patch.object(fetch.shutil, "which", side_effect=lambda x: "/bin/true" if x == "ffmpeg" else None), \
+             mock.patch.object(fetch.subprocess, "Popen", side_effect=self._run_with_fake_ffmpeg("import sys; sys.exit(1)")), \
+             mock.patch.object(fetch, "QUEUE_CHUNKS", 2), \
+             mock.patch.object(fetch, "say", side_effect=lambda **msg: lines.append(msg)):
+            a = fetch.Analyzer()
+            stop = threading.Event()
+            for _ in range(20):
+                a.write(b"b" * fetch.CHUNK, stop)
+                time.sleep(0.01)
+            a.finish(wait=2)
+        self.assertEqual(a.q.qsize(), 0)
+        nofeatures = [m for m in lines if m["ev"] == "nofeatures"]
+        self.assertEqual(len(nofeatures), 1)
+        self.assertIsNotNone(a.proc.poll())
+
+    def test_a_working_analysis_publishes_its_batches(self):
+        lines = []
+        script = (
+            "import sys; sys.stdin.buffer.read(); "
+            "print('frame:0 pts:0 pts_time:0.0'); "
+            "print('lavfi.astats.1.RMS_level=-20'); print('lavfi.astats.2.RMS_level=-20'); "
+            "print('lavfi.astats.3.RMS_level=-20'); print('lavfi.astats.4.RMS_level=-20')"
+        )
+        with mock.patch.object(fetch.shutil, "which", side_effect=lambda x: "/bin/true" if x == "ffmpeg" else None), \
+             mock.patch.object(fetch.subprocess, "Popen", side_effect=self._run_with_fake_ffmpeg(script)), \
+             mock.patch.object(fetch, "say", side_effect=lambda **msg: lines.append(msg)):
+            a = fetch.Analyzer()
+            stop = threading.Event()
+            a.write(b"audio-bytes", stop)
+            a.finish(wait=5)
+        self.assertEqual([m["ev"] for m in lines], ["features"])
+        self.assertIsNotNone(a.proc.poll())
+
+
+class Request(unittest.TestCase):
+    def test_a_bad_request_is_refused_before_touching_fifo_or_network(self):
+        good_url = {"kind": "url", "url": "https://archive.org/download/x/a.mp3",
+                    "size": 1000, "crc32": "01234567", "start": 0.0}
+        good_zip = {"kind": "zip", "url": ZIP_URL, "archive_size": 10000, "name": "a.mp3",
+                    "header": 0, "offset": 35, "length": 500, "method": 8, "crc32": "01234567",
+                    "size": 1000, "start": 0.0}
+        bad_specs = [
+            "[]",
+            json.dumps(dict(good_url, size=0)),
+            json.dumps(dict(good_url, size=-1)),
+            json.dumps(dict(good_url, size=True)),
+            json.dumps(dict(good_url, size=fetch.MAX_TRACK + 1)),
+            json.dumps(dict(good_url, start=float("nan"))).replace("NaN", "1e999"),
+            '{"kind":"url","url":"https://archive.org/download/x/a.mp3","size":1000,"crc32":"01234567","start":' + ("9" * 400) + "}",
+            json.dumps(dict(good_url, start=True)),
+            json.dumps(dict(good_url, crc32="not-hex!")),
+            json.dumps(dict(good_url, url="https://")),
+            json.dumps(dict(good_zip, method=9)),
+            json.dumps(dict(good_zip, offset=20)),
+            json.dumps(dict(good_zip, offset=fetch.MAX_HEADER_SPAN + 1)),
+            json.dumps(dict(good_zip, length=20000)),
+            json.dumps(dict(good_zip, method=0, length=500, size=1000)),
+            json.dumps(dict(good_zip, name="")),
+            json.dumps(dict(good_zip, crc32="ABCDEF01")),
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "mood", "bad.fifo")
+            with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": d}):
+                for raw in bad_specs:
+                    with self.subTest(spec=raw):
+                        lines = []
+                        with mock.patch.object(fetch, "say", side_effect=lambda **msg: lines.append(msg)):
+                            rc = fetch.main(["--out", out, "--spec", raw])
+                        self.assertEqual(rc, 5)
+                        self.assertEqual(lines[-1]["ev"], "error")
+                        self.assertEqual(lines[-1]["kind"], "source")
+                        self.assertFalse(os.path.exists(out))
+
+    def test_every_track_in_the_shipped_catalog_passes_validation(self):
+        with open(os.path.join(ROOT, "catalog", "catalog.json"), encoding="utf-8") as f:
+            doc = json.load(f)
+        archives = {a["id"]: a for a in doc["archives"]}
+        for t in doc["tracks"]:
+            loc = dict(t["location"])
+            if loc["kind"] == "zip":
+                arc = archives[loc.pop("archive")]
+                loc["url"] = arc["url"]
+                loc["archive_size"] = arc["size"]
+            loc["size"] = t["size"]
+            loc["start"] = 0.0
+            validated = fetch.validate_spec(loc)
+            self.assertNotIn("verified", validated)
 
 
 class Onsets(unittest.TestCase):
