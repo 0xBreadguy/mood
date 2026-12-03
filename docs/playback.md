@@ -58,9 +58,11 @@ Doing direct links through it too, rather than letting mpv fetch them, means
 one place decides what "offline" is and what "the source changed" is, and one
 place counts the bytes.
 
-A changed source is noticed before anything is played: the ZIP's total size
-and the entry's own header are checked on the first bytes, and a direct link's
-length against the catalog.
+A changed source is caught early where metadata allows: the ZIP's total size,
+byte range and local header are checked on the first bytes, and a direct link's
+length against the catalog. While streaming, decompression and transfer sizes
+are capped against the catalog's recorded size in bounded in-memory queues (~1
+MiB per consumer), and the CRC-32 is verified at the end of the stream.
 
 ## Features
 
