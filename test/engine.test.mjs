@@ -411,3 +411,22 @@ test("skip from stopped plays; a mood with nothing in it fails honestly", () => 
   empty.e.play()
   assert.equal(empty.e.status, "failed")
 })
+
+test("skipping during player startup still times out if the player never becomes ready", () => {
+  const w = world()
+  w.e.play(); w.advance(0)
+  assert.equal(w.e.player, "starting")
+  w.e.skip(); w.advance(E.COALESCE_MS)
+  w.advance(E.LOAD_TIMEOUT_MS)
+  assert.equal(w.e.status, "failed")
+  assert.equal(w.e.failure.kind, "player")
+})
+
+test("duration is reset across tracks", () => {
+  const w = world()
+  w.playThrough()
+  w.e.onPlayer({ type: "duration", value: 240 })
+  assert.equal(w.e.duration, 240)
+  w.e.skip()
+  assert.equal(w.e.duration, 0)
+})

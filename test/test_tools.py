@@ -5,7 +5,8 @@ byte ranges the way the real servers were seen to.
 
     python3 -m unittest discover -s test
 """
-import importlib.util, io, json, os, signal, struct, subprocess, sys, tempfile, threading, time, unittest, zipfile, zlib
+import http.server, importlib.util, io, json, os, shutil, signal, socket, ssl, struct, subprocess, sys, tempfile
+import threading, time, unittest, zipfile, zlib
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -60,6 +61,8 @@ class Response:
         piece = self.body[self.pos:self.pos + n]
         self.pos += n
         return piece
+
+    read1 = read
 
     def __enter__(self):
         return self
@@ -390,6 +393,44 @@ class Slice(unittest.TestCase):
             next(fetch.track_zip(dict(spec), ShortRange({ZIP_URL: archive}).open))
         self.assertEqual(cm.exception.kind, "changed")
 
+        # 206 without Content-Length carrying extra trailing bytes past the requested range
+        class TrailingZipBody(Server):
+            def open(self, url, start=None, end=None):
+                body = self.files[url]
+                return Response(body[start:end + 1] + b"EXTRA", 206,
+                                {"Content-Range": f"bytes {start}-{end}/{len(body)}"})
+        with self.assertRaises(fetch.FetchError) as cm:
+            list(fetch.track_zip(dict(spec), TrailingZipBody({ZIP_URL: archive}).open))
+        self.assertEqual(cm.exception.kind, "changed")
+
+        # Multi-header Content-Encoding (identity + gzip) and conflicting Content-Length
+        class MultiHeaders:
+            def __init__(self, pairs):
+                self._pairs = pairs
+
+            def get(self, name, default=None):
+                for k, v in self._pairs:
+                    if k.lower() == name.lower():
+                        return v
+                return default
+
+            def get_all(self, name):
+                return [v for k, v in self._pairs if k.lower() == name.lower()]
+
+        self.assertFalse(fetch._check_identity_encoding(MultiHeaders([("Content-Encoding", "identity"), ("Content-Encoding", "gzip")])))
+        self.assertTrue(fetch._check_identity_encoding(MultiHeaders([("Content-Encoding", "identity")])))
+        bad_cl_resp = Response(b"abc", 206, MultiHeaders([("Content-Length", "3"), ("Content-Length", "99")]))
+        with self.assertRaises(fetch.FetchError) as cm:
+            fetch._parse_content_length(bad_cl_resp)
+        self.assertEqual(cm.exception.kind, "changed")
+
+        class TimeoutResp:
+            def read1(self, n):
+                raise TimeoutError("timed out")
+        with self.assertRaises(fetch.FetchError) as cm:
+            fetch._read_chunk(TimeoutResp(), 16, fetch.NetClock(1.0))
+        self.assertEqual(cm.exception.kind, "offline")
+
 
 class Direct(unittest.TestCase):
     URL = "https://archive.org/download/item/A%20Song.mp3"
@@ -418,10 +459,11 @@ class Direct(unittest.TestCase):
             list(fetch.track_url(self.spec(size=5000), Endless({self.URL: self.DATA}).open))
         self.assertEqual(cm.exception.kind, "changed")
 
-    def test_same_size_wrong_bytes_is_flagged_unverified(self):
+    def test_same_size_wrong_bytes_raises_changed(self):
         spec = self.spec(crc32="deadbeef")
-        list(fetch.track_url(spec, Server({self.URL: self.DATA}).open))
-        self.assertFalse(spec["verified"])
+        with self.assertRaises(fetch.FetchError) as cm:
+            list(fetch.track_url(spec, Server({self.URL: self.DATA}).open))
+        self.assertEqual(cm.exception.kind, "changed")
 
     def test_resuming_asks_only_for_the_rest(self):
         server, wire = Server({self.URL: self.DATA}), [0]
@@ -469,11 +511,22 @@ class Direct(unittest.TestCase):
             next(fetch.track_url(self.spec(), BadLengthHeader({self.URL: self.DATA}).open))
         self.assertEqual(cm.exception.kind, "changed")
 
-        # Range-ignored 200 fallback reads the whole file and verifies its CRC
+        # Range-ignored 200 fallback reads the whole file and enforces its CRC
         spec = self.spec(start=0.5, crc32="deadbeef")
-        got = b"".join(fetch.track_url(spec, Server({self.URL: self.DATA}, ranges=False).open))
-        self.assertEqual(got, self.DATA[45000:])
-        self.assertFalse(spec["verified"])
+        with self.assertRaises(fetch.FetchError) as cm:
+            list(fetch.track_url(spec, Server({self.URL: self.DATA}, ranges=False).open))
+        self.assertEqual(cm.exception.kind, "changed")
+
+        # 206 with mismatched Content-Length is rejected up front
+        class Bad206Length(Server):
+            def open(self, url, start=None, end=None):
+                body = self.files[url]
+                return Response(body[start:], 206,
+                                {"Content-Range": f"bytes {start}-{len(body) - 1}/{len(body)}",
+                                 "Content-Length": "12"})
+        with self.assertRaises(fetch.FetchError) as cm:
+            next(fetch.track_url(self.spec(start=0.5), Bad206Length({self.URL: self.DATA}).open))
+        self.assertEqual(cm.exception.kind, "changed")
 
         # Unsolicited 206 when skip == 0 must still validate Content-Range
         class Unsolicited206(Server):
@@ -486,11 +539,14 @@ class Direct(unittest.TestCase):
 
 class Failures(unittest.TestCase):
     def test_unreachable_is_offline_and_an_answer_with_an_error_is_the_source(self):
-        import socket, urllib.error
+        import urllib.error
         self.assertEqual(fetch.classify(urllib.error.URLError(socket.gaierror(-3, "name resolution")))[0], "offline")
         self.assertEqual(fetch.classify(urllib.error.URLError(OSError(101, "Network is unreachable")))[0], "offline")
         self.assertEqual(fetch.classify(TimeoutError())[0], "offline")
         self.assertEqual(fetch.classify(ConnectionResetError())[0], "offline")
+        self.assertEqual(fetch.classify(urllib.error.URLError(ssl.SSLCertVerificationError("bad cert"))),
+                         ("source", "TLS verification failed"))
+        self.assertEqual(fetch.classify(urllib.error.URLError(ssl.SSLEOFError("eof")))[0], "offline")
         http = urllib.error.HTTPError("https://x", 404, "Not Found", {}, None)
         self.addCleanup(http.close)
         self.assertEqual(fetch.classify(http), ("source", "HTTP 404"))
@@ -800,11 +856,15 @@ class Request(unittest.TestCase):
             '{"kind":"url","url":"https://archive.org/download/x/a.mp3","size":1000,"crc32":"01234567","start":' + ("9" * 400) + "}",
             json.dumps(dict(good_url, start=True)),
             json.dumps(dict(good_url, crc32="not-hex!")),
+            json.dumps({k: v for k, v in good_url.items() if k != "crc32"}),
             json.dumps(dict(good_url, url="https://")),
+            json.dumps(dict(good_url, url="https://user:pass@archive.org/download/x/a.mp3")),
+            json.dumps(dict(good_url, url="https://archive.org/a\x07b.mp3")),
             json.dumps(dict(good_zip, method=9)),
             json.dumps(dict(good_zip, offset=20)),
             json.dumps(dict(good_zip, offset=fetch.MAX_HEADER_SPAN + 1)),
             json.dumps(dict(good_zip, length=20000)),
+            json.dumps(dict(good_zip, archive_size=10**8, length=500000, size=1000)),
             json.dumps(dict(good_zip, method=0, length=500, size=1000)),
             json.dumps(dict(good_zip, name="")),
             json.dumps(dict(good_zip, crc32="ABCDEF01")),
@@ -821,6 +881,51 @@ class Request(unittest.TestCase):
                         self.assertEqual(lines[-1]["ev"], "error")
                         self.assertEqual(lines[-1]["kind"], "source")
                         self.assertFalse(os.path.exists(out))
+
+    def test_runtime_dir_and_fifo_containment_are_enforced(self):
+        good_url = json.dumps({"kind": "url", "url": "https://archive.org/download/x/a.mp3",
+                               "size": 1000, "crc32": "01234567", "start": 0.0})
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as outside:
+            # Symlink parent directory under XDG_RUNTIME_DIR is refused
+            os.symlink(outside, os.path.join(d, "mood"))
+            lines = []
+            with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": d}), \
+                 mock.patch.object(fetch, "say", side_effect=lambda **msg: lines.append(msg)):
+                rc = fetch.main(["--out", os.path.join(d, "mood", "1.fifo"), "--spec", good_url])
+            self.assertEqual(rc, 5)
+            self.assertEqual(lines[-1]["ev"], "error")
+            self.assertFalse(os.path.exists(os.path.join(outside, "1.fifo")))
+
+        with tempfile.TemporaryDirectory() as d:
+            # Group/world-writable runtime dir is refused
+            os.chmod(d, 0o777)
+            lines = []
+            with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": d}), \
+                 mock.patch.object(fetch, "say", side_effect=lambda **msg: lines.append(msg)):
+                rc = fetch.main(["--out", os.path.join(d, "mood", "1.fifo"), "--spec", good_url])
+            self.assertEqual(rc, 5)
+
+        with tempfile.TemporaryDirectory() as d:
+            # Regular file at --out is refused without deleting it
+            mood_dir = os.path.join(d, "mood")
+            os.makedirs(mood_dir, mode=0o700)
+            target = os.path.join(mood_dir, "keep.txt")
+            with open(target, "wb") as f:
+                f.write(b"keep")
+            lines = []
+            with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": d}), \
+                 mock.patch.object(fetch, "say", side_effect=lambda **msg: lines.append(msg)):
+                rc = fetch.main(["--out", target, "--spec", good_url])
+            self.assertEqual(rc, 5)
+            self.assertTrue(os.path.isfile(target))
+
+        # Missing or relative XDG_RUNTIME_DIR is refused
+        for bad_env in ("", "relative/dir"):
+            lines = []
+            with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": bad_env}), \
+                 mock.patch.object(fetch, "say", side_effect=lambda **msg: lines.append(msg)):
+                rc = fetch.main(["--out", "/tmp/mood/1.fifo", "--spec", good_url])
+            self.assertEqual(rc, 5)
 
     def test_every_track_in_the_shipped_catalog_passes_validation(self):
         with open(os.path.join(ROOT, "catalog", "catalog.json"), encoding="utf-8") as f:
@@ -848,8 +953,9 @@ class Onsets(unittest.TestCase):
         return out
 
     def test_levels_become_bytes_and_silence_is_zero(self):
-        rows = list(fetch.frames_from_stats(self.stats([[-84, -90, "-inf", 0], [-42, -42, -42, -42]])))
-        self.assertEqual([r[:4] for r in rows], [[0, 0, 0, 255], [128, 128, 128, 128]])
+        rows = list(fetch.frames_from_stats(self.stats([[-84, -90, "-inf", 0], [-42, -42, -42, -42],
+                                                        ["inf", "nan", "-inf", 12]])))
+        self.assertEqual([r[:4] for r in rows], [[0, 0, 0, 255], [128, 128, 128, 128], [255, 0, 0, 255]])
 
     def test_a_hit_in_steady_music_is_one_onset_on_the_right_frame(self):
         levels = [[-30, -30, -30, -30]] * 40 + [[-12, -12, -14, -20]] + [[-28, -28, -29, -30]] * 40
@@ -870,6 +976,396 @@ class Onsets(unittest.TestCase):
         rows = list(fetch.frames_from_stats(self.stats(levels)))
         count = sum(1 for r in rows if r[4])
         self.assertTrue(20 <= count <= 24, count)
+
+
+class HttpOpen(unittest.TestCase):
+    """Real loopback TLS and plaintext socket tests for http_open() and transfer budgets."""
+
+    @classmethod
+    def setUpClass(cls):
+        if not shutil.which("openssl"):
+            raise unittest.SkipTest("openssl is required for local TLS tests")
+        cls._tmpdir = tempfile.TemporaryDirectory()
+        cert = os.path.join(cls._tmpdir.name, "cert.pem")
+        key = os.path.join(cls._tmpdir.name, "key.pem")
+        subprocess.run(
+            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-keyout", key, "-out", cert,
+             "-days", "1", "-nodes", "-subj", "/CN=127.0.0.1",
+             "-addext", "subjectAltName=IP:127.0.0.1"],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        cls.server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        cls.server_ctx.load_cert_chain(cert, key)
+        cls.client_ctx = ssl.create_default_context(cafile=cert)
+        cls.client_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmpdir.cleanup()
+
+    def _start_server(self, handler_cls, use_tls=True):
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+        srv.daemon_threads = True
+        if use_tls:
+            srv.socket = self.server_ctx.wrap_socket(srv.socket, server_side=True)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return srv
+
+    def test_https_redirects_preserve_range_and_close_huge_302_body_without_draining(self):
+        seen_headers = []
+        sent_302_bytes = [0]
+        payload = noise(20000, 9)
+
+        class Origin(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                seen_headers.append((self.path, self.headers.get("Range"),
+                                     self.headers.get("Accept-Encoding"), self.headers.get("User-Agent")))
+                if self.path == "/start":
+                    self.send_response(302)
+                    self.send_header("Location", "/rel-hop")
+                    self.send_header("Content-Length", str(64 * 1024 * 1024))
+                    self.end_headers()
+                    chunk = b"R" * 65536
+                    for _ in range(1024):
+                        try:
+                            self.wfile.write(chunk)
+                            self.wfile.flush()
+                            sent_302_bytes[0] += len(chunk)
+                        except OSError:
+                            break
+                elif self.path == "/rel-hop":
+                    self.send_response(307)
+                    self.send_header("Location", f"https://127.0.0.1:{cdn_port}/final")
+                    self.end_headers()
+
+        class Cdn(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                seen_headers.append(("cdn:" + self.path, self.headers.get("Range"),
+                                     self.headers.get("Accept-Encoding"), self.headers.get("User-Agent")))
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes 100-1999/{len(payload)}")
+                self.send_header("Content-Length", "1900")
+                self.end_headers()
+                self.wfile.write(payload[100:2000])
+
+        cdn = self._start_server(Cdn, use_tls=True)
+        cdn_port = cdn.server_port
+        origin = self._start_server(Origin, use_tls=True)
+        t0 = time.monotonic()
+        with mock.patch.dict(os.environ, {"https_proxy": "", "HTTPS_PROXY": ""}):
+            with fetch.http_open(f"https://127.0.0.1:{origin.server_port}/start", 100, 1999,
+                                 context=self.client_ctx) as resp:
+                body = resp.read()
+        elapsed = time.monotonic() - t0
+        self.assertEqual(body, payload[100:2000])
+        self.assertLess(elapsed, 2.0)
+        self.assertLess(sent_302_bytes[0], 4 * 1024 * 1024, "302 body must not be drained")
+        self.assertEqual(seen_headers[-1], ("cdn:/final", "bytes=100-1999", "identity", fetch.AGENT))
+
+    def test_redirect_downgrade_to_http_or_other_schemes_is_refused(self):
+        plain_hits = [0]
+
+        class Plain(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                plain_hits[0] += 1
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"leak")
+
+        plain = self._start_server(Plain, use_tls=False)
+        targets = {
+            "/to-http": f"http://127.0.0.1:{plain.server_port}/secret",
+            "/to-ftp": "ftp://127.0.0.1/file",
+            "/to-file": "file:///etc/hostname",
+            "/to-userinfo": f"https://u:p@127.0.0.1:{plain.server_port}/x",
+            "/no-loc": None,
+            "/dup-loc": "DUP",
+            "/gzip": "GZIP",
+            "/err404": "ERR404",
+        }
+
+        class Redirector(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                target = targets[self.path]
+                if target == "GZIP":
+                    self.send_response(200)
+                    self.send_header("Content-Encoding", "gzip")
+                    self.end_headers()
+                    return
+                if target == "ERR404":
+                    self.send_response(404)
+                    self.send_header("Content-Length", str(64 * 1024 * 1024))
+                    self.end_headers()
+                    for _ in range(1024):
+                        try:
+                            self.wfile.write(b"E" * 65536)
+                            self.wfile.flush()
+                        except OSError:
+                            break
+                    return
+                self.send_response(302)
+                if target == "DUP":
+                    self.send_header("Location", "https://127.0.0.1/a")
+                    self.send_header("Location", "https://127.0.0.1/b")
+                elif target is not None:
+                    self.send_header("Location", target)
+                self.end_headers()
+
+        srv = self._start_server(Redirector, use_tls=True)
+        with mock.patch.dict(os.environ, {"https_proxy": "", "HTTPS_PROXY": ""}):
+            for path in targets:
+                with self.subTest(path=path):
+                    t0 = time.monotonic()
+                    with self.assertRaises(fetch.FetchError) as cm:
+                        fetch.http_open(f"https://127.0.0.1:{srv.server_port}{path}", context=self.client_ctx)
+                    self.assertEqual(cm.exception.kind, "source")
+                    self.assertLess(time.monotonic() - t0, 2.0)
+            for direct_bad in (f"http://127.0.0.1:{plain.server_port}/x", "file:///etc/hostname", "ftp://127.0.0.1/x"):
+                with self.assertRaises(fetch.FetchError) as cm:
+                    fetch.http_open(direct_bad, context=self.client_ctx)
+                self.assertEqual(cm.exception.kind, "source")
+        self.assertEqual(plain_hits[0], 0, "plaintext HTTP server must receive zero requests")
+
+    def test_hop_limit_and_redirect_loops_are_enforced(self):
+        hits = [0]
+
+        class Chain(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                hits[0] += 1
+                if self.path == "/loop-a":
+                    self.send_response(302)
+                    self.send_header("Location", "/loop-b")
+                    self.end_headers()
+                elif self.path == "/loop-b":
+                    self.send_response(302)
+                    self.send_header("Location", "/loop-a")
+                    self.end_headers()
+                elif self.path.startswith("/hop/"):
+                    n = int(self.path.split("/")[-1])
+                    if n == 0:
+                        self.send_response(200)
+                        self.send_header("Content-Length", "2")
+                        self.end_headers()
+                        self.wfile.write(b"ok")
+                    else:
+                        self.send_response(302)
+                        self.send_header("Location", f"/hop/{n - 1}")
+                        self.end_headers()
+
+        srv = self._start_server(Chain, use_tls=True)
+        with mock.patch.dict(os.environ, {"https_proxy": "", "HTTPS_PROXY": ""}):
+            with fetch.http_open(f"https://127.0.0.1:{srv.server_port}/hop/{fetch.MAX_REDIRECTS}",
+                                 context=self.client_ctx) as resp:
+                self.assertEqual(resp.read(), b"ok")
+            hits[0] = 0
+            with self.assertRaises(fetch.FetchError) as cm:
+                fetch.http_open(f"https://127.0.0.1:{srv.server_port}/hop/{fetch.MAX_REDIRECTS + 1}",
+                                context=self.client_ctx)
+            self.assertEqual(cm.exception.kind, "source")
+            self.assertEqual(hits[0], fetch.MAX_REDIRECTS + 1)
+            hits[0] = 0
+            with self.assertRaises(fetch.FetchError) as cm:
+                fetch.http_open(f"https://127.0.0.1:{srv.server_port}/loop-a", context=self.client_ctx)
+            self.assertEqual(cm.exception.kind, "source")
+            self.assertEqual(hits[0], 2)
+
+    def test_tls_cert_failure_is_source_and_refused_proxy_is_offline(self):
+        class Ok(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+
+        srv = self._start_server(Ok, use_tls=True)
+        # Default trust store rejects self-signed cert -> classified as source, not offline
+        with mock.patch.dict(os.environ, {"https_proxy": "", "HTTPS_PROXY": ""}):
+            with self.assertRaises(Exception) as cm:
+                fetch.http_open(f"https://127.0.0.1:{srv.server_port}/")
+            self.assertEqual(fetch.classify(cm.exception), ("source", "TLS verification failed"))
+
+        # Closed proxy port (same pattern as tools/box-check.sh) -> offline
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.bind(("127.0.0.1", 0))
+        closed_port = sock.getsockname()[1]
+        sock.close()
+        with mock.patch.dict(os.environ, {"https_proxy": f"http://127.0.0.1:{closed_port}",
+                                          "no_proxy": "", "NO_PROXY": ""}):
+            with self.assertRaises(Exception) as cm:
+                fetch.http_open("https://example.com/a.mp3")
+            self.assertEqual(fetch.classify(cm.exception)[0], "offline")
+
+    def test_trickle_transfer_is_cut_off_but_paused_reader_is_not_charged(self):
+        payload = b"m" * 4096
+
+        class Trickle(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                for i in range(0, len(payload), 64):
+                    try:
+                        self.wfile.write(payload[i:i + 64])
+                        self.wfile.flush()
+                        time.sleep(0.05)
+                    except OSError:
+                        break
+
+        srv = self._start_server(Trickle, use_tls=True)
+        spec = {"kind": "url", "url": f"https://127.0.0.1:{srv.server_port}/slow",
+                "size": len(payload), "crc32": f"{zlib.crc32(payload):08x}", "start": 0.0}
+        opener = lambda u, s=None, e=None: fetch.http_open(u, s, e, context=self.client_ctx)
+        with mock.patch.dict(os.environ, {"https_proxy": "", "HTTPS_PROXY": ""}), \
+             mock.patch.object(fetch, "TRANSFER_GRACE", 0.2), \
+             mock.patch.object(fetch, "MAX_TRANSFER_TIME", 0.25):
+            t0 = time.monotonic()
+            with self.assertRaises(fetch.FetchError) as cm:
+                list(fetch.track_url(dict(spec), opener=opener))
+            self.assertEqual(cm.exception.kind, "offline")
+            self.assertLess(time.monotonic() - t0, 2.0)
+
+        # Fast source with a reader paused longer than TRANSFER_GRACE must still complete
+        big = noise(fetch.CHUNK * 6, 11)
+
+        class Fast(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(big)))
+                self.end_headers()
+                self.wfile.write(big)
+
+        fast_srv = self._start_server(Fast, use_tls=True)
+        fast_spec = {"kind": "url", "url": f"https://127.0.0.1:{fast_srv.server_port}/fast",
+                     "size": len(big), "crc32": f"{zlib.crc32(big):08x}", "start": 0.0}
+        with tempfile.TemporaryDirectory() as d, \
+             mock.patch.dict(os.environ, {"https_proxy": "", "HTTPS_PROXY": ""}), \
+             mock.patch.object(fetch, "QUEUE_CHUNKS", 2), \
+             mock.patch.object(fetch, "TRANSFER_GRACE", 0.25), \
+             mock.patch.object(fetch, "MAX_TRANSFER_TIME", 0.4):
+            path = os.path.join(d, "mood", "1.fifo")
+            got, lines = [], []
+
+            def paused_reader():
+                while not os.path.exists(path):
+                    time.sleep(0.01)
+                with open(path, "rb") as f:
+                    time.sleep(0.6)
+                    got.append(f.read())
+
+            t = threading.Thread(target=paused_reader)
+            t.start()
+            with mock.patch.object(fetch, "say", side_effect=lambda **msg: lines.append(msg)):
+                code = fetch.run(dict(fast_spec), path, analyze=False,
+                                 source=lambda s: fetch.track_url(s, opener=opener))
+            t.join(5.0)
+            self.assertEqual(code, 0)
+            self.assertEqual(b"".join(got), big)
+            self.assertEqual(lines[-1]["ev"], "done")
+
+    def test_stalled_headers_are_aborted_by_stall_limit(self):
+        unblock = threading.Event()
+
+        def stalled_source(spec):
+            unblock.wait(5.0)
+            yield b"never"
+
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(fetch, "STALL_LIMIT", 0.25):
+            path = os.path.join(d, "mood", "1.fifo")
+            lines = []
+
+            def reader():
+                while not os.path.exists(path):
+                    time.sleep(0.01)
+                with open(path, "rb") as f:
+                    f.read()
+
+            t = threading.Thread(target=reader)
+            t.start()
+            t0 = time.monotonic()
+            with mock.patch.object(fetch, "say", side_effect=lambda **msg: lines.append(msg)):
+                code = fetch.run({"kind": "url"}, path, analyze=False, source=stalled_source)
+            elapsed = time.monotonic() - t0
+            unblock.set()
+            t.join(3.0)
+            self.assertEqual(code, 2)
+            self.assertLess(elapsed, 2.0)
+            self.assertEqual(lines[-1]["ev"], "error")
+            self.assertEqual(lines[-1]["kind"], "offline")
+
+
+class MpvSafety(unittest.TestCase):
+    def test_mpv_refuses_playlist_references_in_piped_bytes(self):
+        mpv_exe = shutil.which("mpv")
+        if not mpv_exe:
+            self.skipTest("mpv is not installed")
+        hits = [0]
+
+        class Sentinel(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                hits[0] += 1
+                self.send_response(200)
+                self.end_headers()
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Sentinel)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        m3u = f"#EXTM3U\nhttp://127.0.0.1:{srv.server_port}/evil.mp3\n".encode()
+        with tempfile.TemporaryDirectory() as d:
+            fifo = os.path.join(d, "track.fifo")
+            os.mkfifo(fifo, 0o600)
+
+            written = threading.Event()
+
+            def writer():
+                try:
+                    with open(fifo, "wb") as f:
+                        f.write(m3u)
+                        written.set()
+                except OSError:
+                    pass
+
+            wt = threading.Thread(target=writer, daemon=True)
+            wt.start()
+            cmd = [
+                mpv_exe, "--no-config", "--no-terminal", "--vid=no", "--vo=null", "--ao=null",
+                "--audio-display=no", "--sub=no", "--load-scripts=no", "--ytdl=no",
+                "--access-references=no", "--autoload-files=no", "--load-unsafe-playlists=no",
+                "--demuxer=lavf", "--demuxer-lavf-format=mp3", fifo,
+            ]
+            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+            wt.join(2.0)
+            self.assertTrue(written.is_set(), "mpv must actually open and read the FIFO")
+        self.assertEqual(hits[0], 0, "mpv must never fetch URLs embedded in track bytes")
 
 
 if __name__ == "__main__":

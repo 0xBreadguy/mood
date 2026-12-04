@@ -21,6 +21,9 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${1:-$ROOT/scratch/box-check}
 ID=0xbreadguy.mood
 SURFACE=${MOOD_SURFACE:-tine}
+case "$SURFACE" in
+  *[!a-z0-9-]*|""|-*) echo "invalid MOOD_SURFACE: $SURFACE"; exit 2 ;;
+esac
 mkdir -p "$OUT"
 fails=0
 
@@ -52,7 +55,7 @@ mkdir -p "$HOME_DIR/.local/bin"
 cat > "$HOME_DIR/.local/bin/python3" <<'EOF'
 #!/bin/sh
 # Stand-in for the check: ~/offline refuses the fetcher's connections, ~/slow stalls it.
-if [ -e "$HOME/offline" ]; then export https_proxy=http://127.0.0.1:9 http_proxy=http://127.0.0.1:9; fi
+if [ -e "$HOME/offline" ]; then unset no_proxy NO_PROXY; export https_proxy=http://127.0.0.1:9 http_proxy=http://127.0.0.1:9; fi
 if [ -e "$HOME/slow" ]; then sleep 20; fi
 exec /usr/bin/python3 "$@"
 EOF
@@ -275,18 +278,27 @@ setting animation follow; setting highlight theme; away
 
 # ---- media keys, by the route the keys take
 until_state playing 15
-t=$(field .track.id)
-check "the desktop is told the mood's name, not the track's" "$(inbox 'omarchy-shell media status | jq -r .title')" "$(field .mood.label)"
-inbox 'omarchy-shell media playPause' >/dev/null; expect_state "the play/pause key pauses" paused 5
-# The desktop's media service learns of the pause a moment after the plugin
-# does. A second press before then is sent as "pause" again and changes
-# nothing: 10 of 24 were lost with no gap, none of 12 with this one.
-pause_for 700ms
-inbox 'omarchy-shell media playPause' >/dev/null; expect_state "and plays" playing 5
-inbox 'omarchy-shell media next' >/dev/null; pause_for 600ms; until_state playing 15
-if [ "$(field .track.id)" != "$t" ]; then ok "the next key skips"; else bad "the next key skips"; fi
-inbox 'omarchy-shell media previous' >/dev/null; pause_for 600ms; until_state playing 15
-check "the previous key goes back" "$(field .track.id)" "$t"
+if [ "$(field .mediaKeys)" = "on" ]; then
+  t=$(field .track.id)
+  check "the desktop is told the mood's name, not the track's" "$(inbox 'omarchy-shell media status | jq -r .title')" "$(field .mood.label)"
+  inbox 'omarchy-shell media playPause' >/dev/null; expect_state "the play/pause key pauses" paused 5
+  # The desktop's media service learns of the pause a moment after the plugin
+  # does. A second press before then is sent as "pause" again and changes
+  # nothing: 10 of 24 were lost with no gap, none of 12 with this one.
+  pause_for 700ms
+  inbox 'omarchy-shell media playPause' >/dev/null; expect_state "and plays" playing 5
+  inbox 'omarchy-shell media next' >/dev/null; pause_for 600ms; until_state playing 15
+  if [ "$(field .track.id)" != "$t" ]; then
+    ok "the next key skips"
+    inbox 'omarchy-shell media previous' >/dev/null; pause_for 600ms; until_state playing 15
+    check "the previous key goes back" "$(field .track.id)" "$t"
+  else
+    bad "the next key skips"
+    bad "the previous key goes back (skipped: next did not advance)"
+  fi
+else
+  echo "skip  media keys ($(field .mediaKeys))"
+fi
 
 # ---- reduced motion
 inbox 'omarchy toggle animations off' >/dev/null; pause_for 1500ms

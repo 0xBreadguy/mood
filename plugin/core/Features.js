@@ -66,6 +66,7 @@ function create() {
     if (s.broken) return false
     if (!Array.isArray(frames) || frames.length === 0 || frames.length > MAX_BATCH
         || index !== s.rows.length || !(hop >= 0.01 && hop <= 0.2)
+        || (s.rows.length > 0 && hop !== s.hop)
         || s.rows.length + frames.length > MAX_FRAMES) {
       s.broken = "unexpected feature data"
       return false

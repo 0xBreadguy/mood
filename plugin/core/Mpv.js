@@ -23,13 +23,24 @@
 
 var SKIP_MARKER = "null://mood-skip"
 var BACK_MARKER = "null://mood-back"
+var MAX_WAITING = 32
 
 function create() {
-  var s = { nextId: 1, waiting: {}, entries: {}, current: null }
+  var s = { nextId: 1, waiting: Object.create(null), entries: Object.create(null), current: null }
+
+  function pruneWaiting() {
+    var keys = Object.keys(s.waiting)
+    while (keys.length >= MAX_WAITING) {
+      delete s.waiting[keys.shift()]
+    }
+  }
 
   function request(command, note) {
     var id = s.nextId++
-    if (note) s.waiting[id] = note
+    if (note) {
+      pruneWaiting()
+      s.waiting[id] = note
+    }
     return { command: command, request_id: id }
   }
 
@@ -45,7 +56,8 @@ function create() {
   // Load `path` as load number `seq`. `title` is what the desktop is told is
   // playing: the mood's name, never the track's.
   s.load = function(seq, path, title) {
-    s.entries = {}
+    s.entries = Object.create(null)
+    s.waiting = Object.create(null)
     s.current = null
     return [
       request(["set_property", "force-media-title", String(title || "mood")]),
@@ -113,6 +125,8 @@ function launchArguments(socketPath, options) {
     "--load-scripts=no", "--ytdl=no", "--osc=no", "--load-stats-overlay=no", "--load-console=no",
     "--load-auto-profiles=no", "--load-select=no", "--load-positioning=no", "--load-commands=no",
     "--load-context-menu=no", "--input-default-bindings=no", "--input-builtin-bindings=no",
+    "--access-references=no", "--autoload-files=no", "--load-unsafe-playlists=no",
+    "--demuxer=lavf", "--demuxer-lavf-format=mp3",
     "--audio-client-name=mood", "--force-media-title=mood", "--volume=100",
     "--cache=yes", "--demuxer-max-bytes=32MiB", "--demuxer-max-back-bytes=1MiB",
     "--input-ipc-server=" + socketPath

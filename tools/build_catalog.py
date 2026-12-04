@@ -55,8 +55,8 @@ def slug(text):
 
 def clean(text, limit=MAX_TITLE):
     """One line of plain text: no control characters, no markup brackets, bounded."""
-    s = re.sub(r"[\x00-\x1f\x7f‪-‮⁦-⁩]", " ", str(text))
-    s = s.replace("<", "‹").replace(">", "›")
+    s = re.sub(r"[\x00-\x1f\x7f\u061c\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]", " ", str(text))
+    s = s.replace("<", "\u2039").replace(">", "\u203a")
     return re.sub(r"\s+", " ", s).strip()[:limit]
 
 
@@ -255,6 +255,9 @@ def validate(catalog, categories_file=None):
             raise CatalogError(f"{t['id']}: markup or control characters in its text")
         if not t["page"].startswith("https://"):
             raise CatalogError(f"{t['id']}: the source page is not https")
+        if not (isinstance(t.get("size"), int) and not isinstance(t.get("size"), bool)
+                and 0 < t["size"] < 64 * 1024 * 1024):
+            raise CatalogError(f"{t['id']}: implausible size")
         loc = t["location"]
         if not re.fullmatch(r"[0-9a-f]{8}", loc.get("crc32", "")):
             raise CatalogError(f"{t['id']}: bad checksum")
@@ -265,14 +268,16 @@ def validate(catalog, categories_file=None):
             a = archives.get(loc["archive"])
             if not a:
                 raise CatalogError(f"{t['id']}: unknown archive {loc['archive']}")
-            if not (0 <= loc["header"] < loc["offset"] and loc["offset"] + loc["length"] <= a["size"]):
+            if not (0 <= loc["header"] < loc["offset"] and 30 <= loc["offset"] - loc["header"] <= 4096
+                    and 0 < loc["length"] and loc["offset"] + loc["length"] <= a["size"]):
                 raise CatalogError(f"{t['id']}: its range is outside the archive")
             if loc["method"] not in (0, 8):
                 raise CatalogError(f"{t['id']}: unsupported compression")
+            max_len = t["size"] if loc["method"] == 0 else min(64 * 1024 * 1024 + 65536, t["size"] + max(1024, t["size"] >> 10))
+            if loc["length"] > max_len or (loc["method"] == 0 and loc["length"] != t["size"]):
+                raise CatalogError(f"{t['id']}: implausible compressed length")
         else:
             raise CatalogError(f"{t['id']}: unknown location kind {loc['kind']}")
-        if not (0 < t["size"] < 64 * 1024 * 1024):
-            raise CatalogError(f"{t['id']}: implausible size")
         if t.get("seconds") is not None and not (1 <= t["seconds"] <= 3600):
             raise CatalogError(f"{t['id']}: implausible length")
         counts[t["category"]] = counts.get(t["category"], 0) + 1

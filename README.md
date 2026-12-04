@@ -69,8 +69,9 @@ Cloning or pulling this repo installs nothing by itself.
 The plugin runs inside the Omarchy shell like any other plugin — unsandboxed,
 as you — so here's everything it does outside its own folder:
 
-- **Network:** only when you press play, and only to fetch one track at a time
-  from `archive.org` and a GitHub release download (Open Lo-Fi). No accounts,
+- **Network:** only when you press play, and only over HTTPS (including
+  redirects, up to 5 hops) to fetch one track at a time from `archive.org` and
+  the Open Lo-Fi GitHub release (and their CDN redirect hosts). No accounts,
   no analytics.
 - **Processes:** `mpv` plays, a small Python fetcher streams the track into it,
   `ffmpeg` analyzes each track for a second or two, and `hyprpicker` runs only
