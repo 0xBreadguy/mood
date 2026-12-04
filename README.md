@@ -8,7 +8,7 @@
 
 # mood
 
-[![Version 0.1.0](https://img.shields.io/badge/version-0.1.0-555555)](manifest.json)
+[![Version 0.1.1](https://img.shields.io/badge/version-0.1.1-555555)](manifest.json)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Platform: Omarchy](https://img.shields.io/badge/platform-Omarchy-5c6b73)
 ![Built with: QML & Python](https://img.shields.io/badge/built%20with-QML%20%26%20Python-4b6f92)
