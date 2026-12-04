@@ -43,11 +43,11 @@ test("display names come from categories.json, in its order; the collection's la
 })
 
 test("markup-shaped and control text is neutralized before it can reach a label or tooltip", () => {
-  const evil = '<img src="https://example.invalid/t">‮\x1b[31mevil\n'
+  const evil = '<img src="https://example.invalid/t">\u202e\x1b[31mevil\n'
   const c = C.build(doc([track({ title: evil, creator: "<b>x</b>" })]), JSON.stringify({ names: { calm: "<i>Calm</i>" } }))
   const t = c.tracks["s:one"]
   assert.ok(!/[<>]/.test(t.title + t.creator + c.moods[0].label))
-  assert.ok(!/[\u0000-\u001f‮]/.test(t.title))
+  assert.ok(!/[\u0000-\u001f\u202e]/.test(t.title))
   assert.ok(C.plain("x".repeat(500)).length <= 120)
 })
 
@@ -56,13 +56,21 @@ test("tracks with locations that could not be the plugin's own are dropped, not 
     track({ id: "a", location: { kind: "url", url: "http://example.org/a.mp3", crc32: "0123abcd" } }),
     track({ id: "b", location: { kind: "url", url: "file:///etc/passwd", crc32: "0123abcd" } }),
     track({ id: "c", location: { kind: "url", url: "https://example.org/a b.mp3", crc32: "0123abcd" } }),
+    track({ id: "c2", location: { kind: "url", url: "https://user:pass@example.org/a.mp3", crc32: "0123abcd" } }),
+    track({ id: "c3", location: { kind: "url", url: "https://example.org:99999/a.mp3", crc32: "0123abcd" } }),
     track({ id: "d", location: zip({ archive: "missing" }) }),
     track({ id: "e", location: zip({ offset: 9900, length: 500 }) }),
     track({ id: "f", location: zip({ header: 200, offset: 140 }) }),
+    track({ id: "f2", location: zip({ header: 100, offset: 120 }) }),
+    track({ id: "f3", location: zip({ length: 0 }) }),
+    track({ id: "f4", size: 1000, location: zip({ method: 0, length: 500 }) }),
+    track({ id: "f5", size: 1000, location: zip({ method: 8, length: 5000 }) }),
     track({ id: "g", location: zip({ method: 99 }) }),
     track({ id: "h", location: zip({ crc32: "nope" }) }),
     track({ id: "i", size: 0 }),
     track({ id: "j", category: "unknown" }),
+    track({ id: "j2", category: "constructor" }),
+    track({ id: "j3", category: "toString" }),
     track({ id: "k", location: { kind: "exec", url: "https://example.org/x" } }),
     track({ id: "ok" }), track({ id: "ok" }),
   ]

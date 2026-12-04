@@ -167,11 +167,16 @@ Item {
   property bool prepared: false
   property bool namesSettled: false
   property bool stateSettled: false
+  property bool stateSafe: false
   property string savedMood: ""
 
-  readonly property string runtimeDir: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/mood"
-  readonly property string stateDir: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/mood"
-  readonly property string socketPath: runtimeDir + "/mpv.sock"
+  readonly property string instanceId: Date.now().toString(36) + "-" + Math.floor(Math.random() * 1e9).toString(36)
+  readonly property string runtimeBase: Quickshell.env("XDG_RUNTIME_DIR") || ""
+  readonly property string runtimeRoot: runtimeBase.charAt(0) === "/" ? (runtimeBase + "/mood") : ""
+  readonly property string runtimeDir: runtimeRoot !== "" ? (runtimeRoot + "/" + instanceId) : ""
+  readonly property string stateBase: Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") ? (Quickshell.env("HOME") + "/.local/state") : "")
+  readonly property string stateDir: stateBase.charAt(0) === "/" ? (stateBase + "/mood") : ""
+  readonly property string socketPath: runtimeDir !== "" ? (runtimeDir + "/mpv.sock") : ""
   readonly property string fetchScript: localPath(Qt.resolvedUrl("bin/mood_fetch.py"))
 
   function localPath(url) {
@@ -182,7 +187,9 @@ Item {
 
   function begin() {
     if (engine || problem || !prepared || !catalogFile.loaded || !namesSettled || !stateSettled) return
-    var catalog = Catalog.build(catalogFile.text(), namesFile.loaded ? namesFile.text() : "{}")
+    var catalog
+    try { catalog = Catalog.build(catalogFile.text(), namesFile.loaded ? namesFile.text() : "{}") }
+    catch (e) { fault("the catalog could not be read"); return }
     if (catalog.error) { fault(catalog.error); return }
     if (catalog.skipped > 0) console.warn("mood: " + catalog.skipped + " catalog entries were not usable and were left out")
     var list = []
@@ -347,7 +354,15 @@ Item {
     path: root.socketPath
     parser: SplitParser { onRead: function(line) { root.fromPlayer(line) } }
     onConnectionStateChanged: {
-      if (!connected || root.session || !player.running) return
+      if (!connected) {
+        if (root.session && !player.expected && player.running) {
+          root.session = null
+          root.stopPlayer()
+          if (root.engine) root.engine.onPlayerExit({ expected: false, missing: false })
+        }
+        return
+      }
+      if (root.session || !player.running) return
       connectTimer.stop()
       root.session = Mpv.create()
       var hello = root.session.hello()
@@ -376,7 +391,7 @@ Item {
 
   function startFetcher(seq, track, startFraction) {
     stopFetcher()
-    var command = ["python3", "-I", fetchScript, "--out", fifoPath(seq),
+    var command = ["setpriv", "--pdeathsig", "TERM", "python3", "-I", fetchScript, "--out", fifoPath(seq),
                    "--spec", JSON.stringify(Catalog.fetchSpec(track, startFraction))]
     if (featuresWanted) command.push("--analyze")
     fetcher = fetcherComponent.createObject(root, { seq: seq, command: command })
@@ -410,7 +425,8 @@ Item {
   function fetcherGone(f) {
     if (!f || f.running) return
     if (root.fetcher === f) root.fetcher = null
-    if (!f.abandoned && engine) engine.onFetcherExit(f.seq, f.everStarted ? f.exitCode : -1)
+    var code = (!f.everStarted || f.exitCode === 127) ? -1 : f.exitCode
+    if (!f.abandoned && engine) engine.onFetcherExit(f.seq, code)
     f.destroy()
   }
 
@@ -502,7 +518,7 @@ Item {
   // highlight has been dismissed.
   FileView {
     id: stateFile
-    path: root.stateDir + "/state.json"
+    path: root.stateSafe ? (root.stateDir + "/state.json") : ""
     printErrors: false
     onLoaded: {
       try {
@@ -517,6 +533,7 @@ Item {
   }
 
   function saveState() {
+    if (!root.stateSafe) return
     stateFile.setText(JSON.stringify({
       version: 1,
       mood: root.savedMood || root.moodId,
@@ -530,17 +547,57 @@ Item {
     onTriggered: root.saveState()
   }
 
-  // Make the two directories, and find mpv's MPRIS script if it is installed.
+  // Verify the private runtime and state directories, and find mpv's MPRIS script if installed.
   Process {
     id: prepare
-    running: true
+    property int exitCode: -1
+    property bool stateOk: false
+    running: root.runtimeDir !== ""
     command: ["sh", "-c",
-      'mkdir -p -m 700 -- "$1" "$2"; ' +
+      'set -e; ' +
+      'check_dir() { [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ]; }; ' +
+      'check_private() { check_dir "$1" && case "$(stat -c %a -- "$1")" in ?00) true ;; *) false ;; esac; }; ' +
+      'check_private "$1"; ' +
+      '[ -d "$2" ] || mkdir -m 700 -- "$2"; check_dir "$2"; chmod 700 -- "$2"; check_private "$2"; ' +
+      '[ -d "$3" ] || mkdir -m 700 -- "$3"; check_dir "$3"; chmod 700 -- "$3"; check_private "$3"; ' +
+      'if [ -n "$4" ]; then ' +
+      '  if mkdir -p -m 700 -- "$4" && check_dir "$4" && chmod 700 -- "$4" && check_private "$4" ' +
+      '     && { [ ! -e "$4/state.json" ] && [ ! -L "$4/state.json" ] || { [ -f "$4/state.json" ] && [ ! -L "$4/state.json" ] && [ -O "$4/state.json" ]; }; }; then ' +
+      '    printf "state-ok\\n"; ' +
+      '  fi; ' +
+      'fi; ' +
       'for f in /etc/mpv/scripts/mpris.so /usr/lib/mpv-mpris/mpris.so /usr/share/mpv/scripts/mpris.so; do ' +
-      'if [ -e "$f" ]; then printf "%s\\n" "$f"; break; fi; done; exit 0',
-      "mood", root.runtimeDir, root.stateDir]
-    stdout: SplitParser { onRead: function(line) { if (/^\/[\w\/.-]+\.so$/.test(line)) root.mprisScript = line } }
-    onRunningChanged: if (!running) { root.prepared = true; root.begin() }
+      'if [ -f "$f" ] && [ -r "$f" ]; then printf "%s\\n" "$f"; break; fi; done',
+      "mood", root.runtimeBase, root.runtimeRoot, root.runtimeDir, root.stateDir]
+    stdout: SplitParser {
+      onRead: function(line) {
+        if (line === "state-ok") prepare.stateOk = true
+        else if (line === "/etc/mpv/scripts/mpris.so" || line === "/usr/lib/mpv-mpris/mpris.so"
+                 || line === "/usr/share/mpv/scripts/mpris.so")
+          root.mprisScript = line
+      }
+    }
+    onExited: function(code) { exitCode = code }
+    onRunningChanged: if (!running) Qt.callLater(root.prepareDone)
+  }
+
+  function prepareDone() {
+    if (prepare.running) return
+    if (prepare.exitCode !== 0) {
+      root.fault("the runtime directory could not be prepared")
+      return
+    }
+    root.prepared = true
+    if (prepare.stateOk && root.stateDir !== "") {
+      root.stateSafe = true
+    } else {
+      root.stateSettled = true
+    }
+    root.begin()
+  }
+
+  Component.onCompleted: {
+    if (root.runtimeDir === "") root.fault("XDG_RUNTIME_DIR is not set")
   }
 
   Component.onDestruction: {
@@ -561,9 +618,8 @@ Item {
     function back(): string { return root.back() }
     // step +1 or step -1: the next or previous mood, wrapping around.
     function step(delta: string): string {
-      var d = parseInt(delta, 10)
-      if (!(d === 1 || d === -1)) return "expected 1 or -1"
-      return root.stepMood(d)
+      if (!/^[+-]?1$/.test(delta)) return "expected 1 or -1"
+      return root.stepMood(delta === "-1" ? -1 : 1)
     }
     // set <mood id>, as listed by `moods`.
     function set(id: string): string { return root.setMood(id) }

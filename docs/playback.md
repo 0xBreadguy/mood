@@ -60,9 +60,13 @@ place counts the bytes.
 
 A changed source is caught early where metadata allows: the ZIP's total size,
 byte range and local header are checked on the first bytes, and a direct link's
-length against the catalog. While streaming, decompression and transfer sizes
-are capped against the catalog's recorded size in bounded in-memory queues (~1
-MiB per consumer), and the CRC-32 is verified at the end of the stream.
+length against the catalog. All transfers stay strictly on HTTPS across up to
+five redirects (closing intermediate redirect responses without reading their
+bodies) under active transfer-time and wire-size limits. While streaming,
+decompression and transfer sizes are capped against the catalog's recorded size
+in bounded in-memory queues (~1 MiB per consumer), mpv and ffmpeg are locked to
+MP3 input with playlist/reference loading disabled, and a full-track CRC-32
+mismatch raises `changed` at the end of the stream.
 
 ## Features
 

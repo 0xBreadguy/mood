@@ -45,7 +45,7 @@ function create(fx, catalog, deps, options) {
     trackSerial: 0, nameShowing: false, nameText: "", nameDirection: 0,
     bytesLast: 0, bytesTotal: 0, verified: null, firstByteMs: 0
   }
-  var queues = {}
+  var queues = Object.create(null)
 
   for (var i = 0; i < catalog.moods.length; i++)
     if (catalog.moods[i].id === o.mood) e.moodIndex = i
@@ -101,6 +101,7 @@ function create(fx, catalog, deps, options) {
     if (e.player === "ready" && e.loadedSeq >= 0) fx.playerCommand(["stop"])
     e.loadedSeq = -1
     e.posRunning = false
+    e.duration = 0
     e.released = false
     e.retryAt = 0
     e.fetchFailure = null
@@ -279,6 +280,8 @@ function create(fx, catalog, deps, options) {
         e.player = "starting"
         fx.startPlayer()
         fx.timer("watchdog", LOAD_TIMEOUT_MS)
+      } else if (e.player === "starting") {
+        fx.timer("watchdog", LOAD_TIMEOUT_MS)
       } else if (e.player === "ready") {
         beginFetch()
       }
@@ -287,8 +290,12 @@ function create(fx, catalog, deps, options) {
       if (e.skipOnRetry) queue().next()
       startLoad(0, 0)
     } else if (name === "watchdog") {
-      if (e.status === "loading") fail(e.player === "ready" ? "offline" : "player",
-                                       e.player === "ready" ? "no sound arrived in time" : "the player did not start")
+      if (e.status === "loading") {
+        var ready = e.player === "ready"
+        if (!ready && e.player !== "down") { e.player = "down"; fx.stopPlayer() }
+        fail(ready ? "offline" : "player",
+             ready ? "no sound arrived in time" : "the player did not start")
+      }
     } else if (name === "sync") {
       if (e.status === "playing") { fx.playerAsk("time-pos"); fx.timer("sync", SYNC_MS) }
     } else if (name === "release") {
@@ -340,7 +347,8 @@ function create(fx, catalog, deps, options) {
     } else if (msg.ev === "first") {
       e.firstByteMs = Number(msg.ms) || 0
     } else if (msg.ev === "done") {
-      var wire = Number(msg.wire) || 0
+      var wire = Number(msg.wire)
+      if (!isFinite(wire) || wire < 0) wire = 0
       e.bytesLast = wire
       e.bytesTotal += wire
       e.verified = msg.verified === true ? true : (msg.verified === false ? false : null)

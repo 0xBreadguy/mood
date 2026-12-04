@@ -74,3 +74,10 @@ test("reset forgets the last track", () => {
   assert.equal(s.seconds(), 0)
   assert.equal(s.add(0, 0.04, rows(50, () => [100, 100, 100, 100, 0])), true)
 })
+
+test("changing hop mid-track is rejected", () => {
+  const s = F.create()
+  assert.equal(s.add(0, 0.04, rows(10, () => [100, 100, 100, 100, 0])), true)
+  assert.equal(s.add(10, 0.05, rows(10, () => [100, 100, 100, 100, 0])), false)
+  assert.notEqual(s.broken, "")
+})

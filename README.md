@@ -8,7 +8,7 @@
 
 # mood
 
-[![Version 0.1.0](https://img.shields.io/badge/version-0.1.0-555555)](manifest.json)
+[![Version 0.1.1](https://img.shields.io/badge/version-0.1.1-555555)](manifest.json)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Platform: Omarchy](https://img.shields.io/badge/platform-Omarchy-5c6b73)
 ![Built with: QML & Python](https://img.shields.io/badge/built%20with-QML%20%26%20Python-4b6f92)
@@ -69,8 +69,9 @@ Cloning or pulling this repo installs nothing by itself.
 The plugin runs inside the Omarchy shell like any other plugin — unsandboxed,
 as you — so here's everything it does outside its own folder:
 
-- **Network:** only when you press play, and only to fetch one track at a time
-  from `archive.org` and a GitHub release download (Open Lo-Fi). No accounts,
+- **Network:** only when you press play, and only over HTTPS (including
+  redirects, up to 5 hops) to fetch one track at a time from `archive.org` and
+  the Open Lo-Fi GitHub release (and their CDN redirect hosts). No accounts,
   no analytics.
 - **Processes:** `mpv` plays, a small Python fetcher streams the track into it,
   `ffmpeg` analyzes each track for a second or two, and `hyprpicker` runs only

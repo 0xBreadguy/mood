@@ -100,11 +100,25 @@ test("events for an older load carry that load's number, so the engine can ignor
   assert.deepEqual(s.feed({ event: "playback-restart" }), [{ type: "started", seq: 8 }])
 })
 
-test("mpv is started audio-only, without the user's configuration, and silent when asked", () => {
+test("mpv is started audio-only, locked to mp3 without references, without user config, and silent when asked", () => {
   const args = M.launchArguments("/run/user/1000/mood/mpv.sock", { silent: true, mprisScript: "/etc/mpv/scripts/mpris.so" })
   for (const want of ["--no-config", "--vid=no", "--idle=yes", "--ytdl=no", "--load-scripts=no", "--ao=null",
+    "--access-references=no", "--autoload-files=no", "--load-unsafe-playlists=no",
+    "--demuxer=lavf", "--demuxer-lavf-format=mp3",
     "--input-ipc-server=/run/user/1000/mood/mpv.sock", "--script=/etc/mpv/scripts/mpris.so"])
     assert.ok(args.includes(want), want)
   const plain = M.launchArguments("/s", {})
   assert.ok(!plain.some(a => a.startsWith("--ao=") || a.startsWith("--script=")))
+})
+
+test("outstanding requests are bounded and cleared across loads", () => {
+  const s = M.create()
+  const first = s.ask("time-pos")
+  for (let i = 0; i < 60; i++) s.ask("time-pos")
+  assert.deepEqual(s.feed({ request_id: first.request_id, error: "success", data: 5 }), [], "oldest evicted")
+  const cmds = s.load(1, "/1.fifo", "m")
+  const ask = s.ask("time-pos")
+  s.load(2, "/2.fifo", "m")
+  assert.deepEqual(s.feed({ request_id: cmds[1].request_id, error: "success", data: { playlist_entry_id: 9 } }), [])
+  assert.deepEqual(s.feed({ request_id: ask.request_id, error: "success", data: 5 }), [])
 })
