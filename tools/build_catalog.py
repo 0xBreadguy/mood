@@ -372,8 +372,6 @@ def validate(catalog, categories_file=None):
                 raise CatalogError(f"{t.get('id')}: missing {key}")
         if t["license"] != "CC0-1.0":
             raise CatalogError(f"{t['id']}: expected CC0")
-        if t["license"] != "CC0-1.0":
-            raise CatalogError(f"{t['id']}: expected CC0")
         if t.get("format", "mp3") not in ("mp3", "ogg", "wav"):
             raise CatalogError(f"{t['id']}: unsupported audio format")
         if t["id"] in ids:
