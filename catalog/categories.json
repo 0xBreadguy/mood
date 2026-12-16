@@ -13,7 +13,10 @@
     "hybrid",
     "lo-fi",
     "neo-classical",
-    "psychedelic-jazz"
+    "psychedelic-jazz",
+    "deep-focus",
+    "terminal",
+    "orbit"
   ],
   "names": {
     "chillhop": "Chillhop",
@@ -28,6 +31,9 @@
     "hybrid": "Hybrid",
     "lo-fi": "Lo-Fi",
     "neo-classical": "Neo-Classical",
-    "psychedelic-jazz": "Psychedelic Jazz"
+    "psychedelic-jazz": "Psychedelic Jazz",
+    "deep-focus": "Deep Focus",
+    "terminal": "Terminal",
+    "orbit": "Orbit"
   }
 }

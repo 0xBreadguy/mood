@@ -1,7 +1,7 @@
 import QtQuick
 import qs.Commons
 
-// Tine — a wordless 13-tine acoustic comb for mood on the Omarchy bar.
+// Tine — a wordless acoustic comb for mood on the Omarchy bar.
 //
 // Each catalog mood is a physical tine on a quarter-marked vernier rail
 // (landmarks at 0, 4, 8, 12 for 13 moods). Playback state reshapes the comb

@@ -154,7 +154,7 @@ doesn't go that way and has no such gap.
 ## Music sources and licenses
 
 No audio files are bundled in this repository. `catalog/catalog.json` stores
-451 pointers across 13 moods, generated from upstream metadata by
+470 pointers across 16 moods, generated from upstream metadata by
 `tools/build_catalog.py`:
 
 - **[Open Lo-Fi](https://github.com/btahir/open-lofi)** (`v1.0.0` release ZIP):
@@ -163,13 +163,17 @@ No audio files are bundled in this repository. `catalog/catalog.json` stores
 - **[Alec Penn Radio](https://archive.org/search?query=creator%3A%22Alec+Penn+Radio%22)**
   on the Internet Archive (Lo-Fi, Neo-Classical, and Psychedelic Jazz): 285 CC0
   MP3 tracks fetched by direct URL and verified by size and CRC-32.
+- **[mood-audio](https://github.com/0xBreadguy/mood-audio/releases/tag/v0.1.0)** adds
+  19 CC0 recordings generated with ACE-Step 1.5. Deep Focus, Terminal and Orbit
+  each have five tracks. Chillhop, Zen, Hybrid and Jazz Lounge each gain one.
+  The builder pins the release index by SHA-256 and checks its CC0 dedication.
+  The plugin streams individual MP3s from GitHub and checks size and CRC-32.
 
-Each catalog entry records its source page and CC0 license statement; the
-catalog builder refuses non-CC0 items.
+Each track records its source page and license. The builder refuses non-CC0 tracks.
 
 ## Known limits
 
-- A full listening pass across all 451 tracks has not been completed yet.
+- A full listening pass across all 470 tracks has not been completed yet.
 - Physical trackpad deltas, multi-monitor setups, vertical bars, sleep/resume,
   and Bluetooth/device switches have had limited testing outside Omabox.
 - Streaming depends on GitHub Releases and the Internet Archive continuing to

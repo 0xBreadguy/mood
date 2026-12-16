@@ -23,8 +23,8 @@ QtObject {
 
   // ---- moods ---------------------------------------------------------------
 
-  // The categories, in stepping order: [{ id, label, count }]. There are
-  // thirteen today; there may be more, and labels run to 24 characters.
+  // The categories, in stepping order: [{ id, label, count }]. Labels
+  // run to 24 characters. The number of categories can change.
   property var moods: []
   // Which of them is current. Stepping wraps around.
   property int moodIndex: 0

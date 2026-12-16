@@ -8,6 +8,7 @@ every track, where its bytes are and what is known about it:
                     ZIP, and each track's 30-byte header inside the ZIP (to learn where
                     its data starts). A track is a byte range inside that one file.
   Internet Archive  the metadata API for each item. A track is a direct link.
+  mood-audio        a pinned release index. Each MP3 is an individual asset.
 
     tools/build_catalog.py            fetch the metadata and rewrite catalog/catalog.json
     tools/build_catalog.py --check    validate the catalog already in the repo; no network
@@ -15,7 +16,7 @@ every track, where its bytes are and what is known about it:
 Standard library only. Requests carry a generic client name and nothing personal.
 Category display names are not written here; they live in catalog/categories.json.
 """
-import argparse, datetime, json, os, re, struct, sys, urllib.parse, urllib.request
+import argparse, datetime, hashlib, json, os, re, struct, sys, urllib.parse, urllib.request
 
 AGENT = "mood-catalog/1 (python-urllib)"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -25,6 +26,9 @@ CATEGORIES = os.path.join(ROOT, "catalog", "categories.json")
 OPENLOFI_REPO = "btahir/open-lofi"
 OPENLOFI_TAG = "v1.0.0"
 OPENLOFI_ASSET = "openlofi.zip"
+MOOD_AUDIO = "https://github.com/0xBreadguy/mood-audio/releases"
+MOOD_AUDIO_TAG = "v0.1.0"
+MOOD_AUDIO_SHA256 = "48d048bf7db4df8e7c29733221149e937034d729290ce378c9f047d47cdc9d92"
 IA_ITEMS = ["alecpennradio-lofi", "alecpennradio-neo-classical", "alecpennradio-psychedelic-jazz"]
 CC0 = "https://creativecommons.org/publicdomain/zero/1.0/"
 INDEX_TAIL = 65536
@@ -205,6 +209,43 @@ def archive_item(item, meta):
     return source, {"id": cat, "source": item, "label": label}, tracks
 
 
+# ---- mood-audio --------------------------------------------------------------------
+
+def mood_audio(get, existing):
+    """Read the reviewed release index and reuse the plugin's existing category IDs."""
+    url = f"{MOOD_AUDIO}/download/{MOOD_AUDIO_TAG}"
+    raw, _ = get(f"{url}/collection.json")
+    if hashlib.sha256(raw).hexdigest() != MOOD_AUDIO_SHA256:
+        raise CatalogError("mood-audio: collection index changed")
+    index = json.loads(raw)
+    if index.get("version") != 1 or index.get("release") != MOOD_AUDIO_TAG:
+        raise CatalogError("mood-audio: wrong index version or release")
+    if index.get("license") != "CC0-1.0" or index.get("licenseUrl") != CC0:
+        raise CatalogError("mood-audio: expected a CC0 dedication for the recordings")
+    page = f"{MOOD_AUDIO}/tag/{MOOD_AUDIO_TAG}"
+    source = {
+        "id": "mood-audio", "name": "mood-audio", "creator": clean(index["creator"]),
+        "page": page, "license": index["license"], "licenseUrl": CC0,
+        "licenseNote": "The release dedicates all indexed recordings to CC0.",
+        "revision": {"release": MOOD_AUDIO_TAG, "indexSha256": MOOD_AUDIO_SHA256},
+    }
+    cats = [{"id": key, "source": source["id"], "label": clean(label)}
+            for key, label in index["categories"].items() if key not in existing]
+    tracks = []
+    for t in index["tracks"]:
+        if (not re.fullmatch(r"[a-z0-9-]+\.mp3", t["file"])
+                or t["id"] != "mood-audio:" + t["file"][:-4]
+                or t["category"] not in index["categories"]):
+            raise CatalogError("mood-audio: invalid track entry")
+        tracks.append({
+            "id": t["id"], "category": t["category"], "title": clean(t["title"]),
+            "creator": source["creator"], "page": page, "license": source["license"],
+            "location": {"kind": "url", "url": url + "/" + t["file"], "crc32": t["crc32"]},
+            "size": t["size"], "seconds": t["seconds"],
+        })
+    return source, cats, tracks
+
+
 # ---- assemble, validate, write -----------------------------------------------------
 
 def build(get=fetch, log=lambda m: None, today=None):
@@ -216,6 +257,9 @@ def build(get=fetch, log=lambda m: None, today=None):
         s, c, t = archive_item(item, meta)
         sources.append(s); categories.append(c); tracks += t
         log(f"{item}: {len(t)} tracks")
+    s, c, t = mood_audio(get, {cat["id"] for cat in categories})
+    sources.append(s); categories += c; tracks += t
+    log(f"mood-audio: {len(t)} tracks")
     counts = {}
     for t in tracks:
         counts[t["category"]] = counts.get(t["category"], 0) + 1
@@ -246,6 +290,8 @@ def validate(catalog, categories_file=None):
         for key in ("id", "category", "title", "creator", "page", "license", "location", "size"):
             if t.get(key) in (None, ""):
                 raise CatalogError(f"{t.get('id')}: missing {key}")
+        if t["license"] != "CC0-1.0":
+            raise CatalogError(f"{t['id']}: expected CC0")
         if t["id"] in ids:
             raise CatalogError(f"duplicate track id {t['id']}")
         ids.add(t["id"])

@@ -7,7 +7,7 @@ measure loudness, three frequency bands and onsets for the bar's visual.
 
 A track's location is one of two kinds:
 
-    url   a direct link (Internet Archive). One GET; redirects are followed.
+    url   a direct link (Internet Archive or GitHub Releases). One GET; redirects are followed.
     zip   a byte range inside a published ZIP (Open Lo-Fi). One ranged GET; the bytes are
           deflated, so they are unpacked as they arrive.
 

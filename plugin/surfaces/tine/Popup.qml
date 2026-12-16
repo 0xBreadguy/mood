@@ -5,7 +5,7 @@ import "../.."
 
 // Tine — the popup surface.
 //
-// Rotates the bar's 13-tine quarter-marked comb into a vertical vernier spine
+// Rotates the bar's quarter-marked comb into a vertical vernier spine
 // beside the mood list, with a dismissible first-open bar controls highlight
 // at the top and collapsed Manual controls (a single hairline segmented strip,
 // plus the bar controls legend once dismissed) and collapsed Settings (quiet
@@ -248,7 +248,7 @@ Item {
       strength: 0.11
     }
 
-    // ---- 2. the thirteen moods paired with the rotated vernier spine -------
+    // ---- 2. the moods paired with the rotated vernier spine -------
 
     Column {
       width: parent.width
@@ -271,7 +271,7 @@ Item {
 
           FocusPlate { focused: row.focused; hovered: row.hovered }
 
-          // Vertical vernier spine mirroring the bar's 13-tine rail
+          // Vertical vernier spine mirroring the bar's rail
           Item {
             x: Style.space(10)
             width: Style.space(12)

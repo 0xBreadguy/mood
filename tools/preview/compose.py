@@ -5,6 +5,7 @@ Inputs (beside this file): bar-play-1.png (8x) and bar-name.png (4x), real
 Omabox captures of the bar item (stock Omarchy, tokyo-night, playing Late Night).
 The card shows only the middle band (about y 214-686 of 900); the detail page shows all of it.
 """
+import json
 import sys
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
@@ -60,8 +61,10 @@ bar_strip("bar-name.png", (1000, 0, 1416, 104), (W - 104 - nw, 64))
 d.text((W - 104 - nw - 24, 124), "scroll sideways to change the mood", font=small, fill=MUTED, anchor="rs")
 
 # ---- below the band (detail page only) ----------------------------------
-moods = ["Chillhop", "Jazz Lounge", "Ambient Drift", "Soul", "Zen", "Funk", "Weather",
-         "Late Night", "Focus", "Hybrid", "Lo-Fi", "Neo-Classical", "Psychedelic Jazz"]
+catalog = HERE.parents[1] / "catalog"
+names = json.loads((catalog / "categories.json").read_text())
+moods = [names["names"][key] for key in names["order"]]
+tracks = json.loads((catalog / "catalog.json").read_text())["tracks"]
 f = font("Regular", 24)
 y = 738
 d.line([(x0, y - 34), (W - 104, y - 34)], fill=LINE, width=1)
@@ -72,7 +75,7 @@ for m in moods:
         x, y = x0, y + 42
     d.text((x, y), m, font=f, fill=ACCENT if m == "Late Night" else TEXT, anchor="ls")
     x += w + 34
-d.text((x0, y + 58), "13 moods  ·  451 free CC0 tracks  ·  click to play, scroll to skip",
+d.text((x0, y + 58), f"{len(moods)} moods  ·  {len(tracks)} free CC0 tracks  ·  click to play, scroll to skip",
        font=small, fill=MUTED, anchor="ls")
 
 img.save(sys.argv[1], optimize=True)

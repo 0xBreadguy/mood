@@ -84,8 +84,9 @@ away
 
 # ---- loading and the catalog
 check "the plugin loads and plays nothing by itself" "$(field .state)" stopped
-check "thirteen moods" "$(field .mood.of)" 13
-check "451 tracks in the catalog" "$(field .catalog.tracks)" 451
+count=$(field .mood.of)
+check "sixteen moods" "$count" 16
+check "470 tracks in the catalog" "$(field .catalog.tracks)" 470
 check "no player process while stopped" "$(inbox 'pgrep -c -x mpv')" 0
 shot state-stopped
 
@@ -115,6 +116,11 @@ check "features are published while it plays" "$(field .features.available)" tru
 wait
 if grep -q '^sound' "$OUT/audio.txt"; then ok "the box's speaker carried sound: $(cat "$OUT/audio.txt")"; else bad "no sound in the box: $(cat "$OUT/audio.txt")"; fi
 shot state-playing
+ipc "set orbit" >/dev/null
+expect_state "a mood-audio release track plays" playing
+pause_for 2500ms
+check "it is a mood-audio track" "$(field '.track.id | split(":")[0]')" mood-audio
+check "its checksum matched" "$(field .data.lastTrackVerified)" true
 ipc "set lo-fi" >/dev/null
 expect_state "a direct link from the Internet Archive plays" playing
 pause_for 2500ms
@@ -135,7 +141,7 @@ check "back returns to the track that was heard" "$(ipc back >/dev/null; until_s
 # ---- moods wrap
 ipc "set chillhop" >/dev/null
 ipc "step -1" >/dev/null
-check "stepping back from the first mood wraps to the last" "$(field .mood.index)" 12
+check "stepping back from the first mood wraps to the last" "$(field .mood.index)" "$((count - 1))"
 shot name-moment
 ipc "step 1" >/dev/null
 check "stepping on from the last wraps to the first" "$(field .mood.index)" 0
@@ -161,7 +167,7 @@ box scroll "$CX" "$CY" 0 -800 --source finger >/dev/null 2>&1; pause_for 400ms
 check "one long sideways swipe the other way is exactly one step back" "$(field .mood.index)" "$m"
 until_state playing 15; t0=$(field .track.id); m0=$(field .mood.index)
 box scroll "$CX" "$CY" 500 300 --source finger >/dev/null 2>&1; pause_for 600ms
-m1=$(field .mood.index); t1=$(field .track.id); d=$(( (m1 - m0 + 13) % 13 ))
+m1=$(field .mood.index); t1=$(field .track.id); d=$(( (m1 - m0 + count) % count ))
 if [ "$d" = 1 ] || { [ "$d" = 0 ] && [ "$t1" != "$t0" ]; }; then ok "a slanted swipe did one thing: $([ "$d" = 1 ] && echo 'a mood step' || echo 'a skip')"
 else bad "a slanted swipe: mood moved by $d, track $t0 -> $t1"; fi
 m=$(field .mood.index)
@@ -179,10 +185,10 @@ if grep -q 'Dismiss bar controls guide' "$OUT/popup-tree.txt"; then bad "first-o
 box shot -g "$((X - 330)),0 $((W + 370))x640" --no-pointer -o "$OUT/popup.png" >/dev/null 2>&1
 m=$(field .mood.index)
 box keys Down >/dev/null 2>&1; box keys Return >/dev/null 2>&1; pause_for 500ms
-check "Down and Enter choose the next mood" "$(field .mood.index)" $(( (m + 1) % 13 ))
+check "Down and Enter choose the next mood" "$(field .mood.index)" $(( (m + 1) % count ))
 check "and close the popup" "$(box hyprctl layers | grep -c 'keyboard-panel,')" 0
 ipc popup >/dev/null; pause_for 500ms
-for _ in $(seq 1 16); do
+for _ in $(seq 1 "$((count + 3))"); do
   box tree --layer omarchy-keyboard-panel --find focused 2>/dev/null | grep -q 'Manual controls' && break
   box keys Down >/dev/null 2>&1
 done
@@ -270,7 +276,7 @@ setting highlight '#e0af68'; pause_for 600ms; shot setting-highlight
 setting moodScroll vertical; pause_for 300ms
 m=$(field .mood.index)
 box scroll "$CX" "$CY" 15 --source wheel >/dev/null 2>&1; pause_for 400ms
-check "with the axes swapped, a wheel notch down steps the mood" "$(field .mood.index)" $(( (m + 1) % 13 ))
+check "with the axes swapped, a wheel notch down steps the mood" "$(field .mood.index)" $(( (m + 1) % count ))
 setting moodScroll sideways
 setting animation steady; pause_for 500ms
 check "the steady variant stops the measuring" "$(field .features.wanted)" false

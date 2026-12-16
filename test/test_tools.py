@@ -5,7 +5,7 @@ byte ranges the way the real servers were seen to.
 
     python3 -m unittest discover -s test
 """
-import http.server, importlib.util, io, json, os, shutil, signal, socket, ssl, struct, subprocess, sys, tempfile
+import hashlib, http.server, importlib.util, io, json, os, shutil, signal, socket, ssl, struct, subprocess, sys, tempfile
 import threading, time, unittest, zipfile, zlib
 from unittest import mock
 
@@ -192,6 +192,26 @@ class Generator(unittest.TestCase):
         with self.assertRaises(catalog.CatalogError):
             catalog.archive_item("somebody-slow", meta)
 
+    def test_mood_audio_checks_the_pin_and_license_and_reuses_categories(self):
+        index = {"version": 1, "release": catalog.MOOD_AUDIO_TAG, "creator": "mood-audio",
+                 "license": "CC0-1.0", "licenseUrl": catalog.CC0,
+                 "categories": {"orbit": "Orbit", "chillhop": "Chillhop"},
+                 "tracks": [{"id": "mood-audio:one", "category": "chillhop", "title": "One",
+                             "file": "one.mp3", "size": 3000, "seconds": 125, "crc32": "12345678"}]}
+        raw = json.dumps(index).encode()
+        get = lambda url: (raw, {})
+        with self.assertRaisesRegex(catalog.CatalogError, "index changed"):
+            catalog.mood_audio(get, {"chillhop"})
+        with mock.patch.object(catalog, "MOOD_AUDIO_SHA256", hashlib.sha256(raw).hexdigest()):
+            _, cats, tracks = catalog.mood_audio(get, {"chillhop"})
+        self.assertEqual([c["id"] for c in cats], ["orbit"])
+        self.assertEqual(tracks[0]["category"], "chillhop")
+        index["license"] = "CC-BY-4.0"
+        raw = json.dumps(index).encode()
+        with mock.patch.object(catalog, "MOOD_AUDIO_SHA256", hashlib.sha256(raw).hexdigest()):
+            with self.assertRaisesRegex(catalog.CatalogError, "CC0"):
+                catalog.mood_audio(get, {"chillhop"})
+
     def test_the_catalog_in_the_repo_is_valid_and_dump_round_trips(self):
         with open(os.path.join(ROOT, "catalog", "catalog.json"), encoding="utf-8") as f:
             text = f.read()
@@ -199,7 +219,7 @@ class Generator(unittest.TestCase):
             names = json.load(f)
         doc = json.loads(text)
         summary = catalog.validate(doc, names)
-        self.assertEqual((summary["tracks"], summary["categories"]), (451, 13))
+        self.assertEqual((summary["tracks"], summary["categories"]), (470, 16))
         self.assertEqual(catalog.dump(doc), text, "the file is exactly what the generator writes")
         self.assertNotIn("@", text, "no addresses")
 

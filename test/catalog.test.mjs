@@ -15,17 +15,29 @@ const doc = (tracks, extra = {}) => JSON.stringify({ version: 1, generated: "202
   categories: [{ id: "calm", source: "s", label: "Calm & Quiet Rooms" }, { id: "busy", source: "s", label: "Busy" }],
   tracks, ...extra })
 
-test("the catalog in the repo reads cleanly: thirteen moods, 451 tracks, both location kinds", () => {
+test("the catalog in the repo reads cleanly: sixteen moods, 470 tracks, both location kinds", () => {
   const c = C.build(read("catalog.json"), read("categories.json"))
   assert.equal(c.error, "")
   assert.equal(c.skipped, 0)
-  assert.equal(c.moods.length, 13)
-  assert.equal(Object.keys(c.tracks).length, 451)
+  assert.equal(c.moods.length, 16)
+  assert.equal(Object.keys(c.tracks).length, 470)
   assert.deepEqual(c.moods.map(m => m.id), JSON.parse(read("categories.json")).order)
   for (const m of c.moods) {
     assert.ok(m.label.length > 0 && m.label.length <= 24, m.label)
     assert.ok(m.tracks.length > 0)
   }
+  const additions = Object.values(c.tracks).filter(t => t.id.startsWith("mood-audio:"))
+  assert.equal(additions.length, 19)
+  const counts = {}
+  for (const track of additions) {
+    assert.equal(track.license, "CC0-1.0")
+    const spec = C.fetchSpec(track, 0)
+    assert.equal(spec.kind, "url")
+    assert.equal(spec.url, "https://github.com/0xBreadguy/mood-audio/releases/download/v0.1.0/" +
+      track.id.split(":")[1] + ".mp3")
+    counts[track.mood] = (counts[track.mood] ?? 0) + 1
+  }
+  assert.deepEqual(counts, { "deep-focus": 5, terminal: 5, orbit: 5, chillhop: 1, "asian-lofi": 1, hybrid: 1, jazzhop: 1 })
   const kinds = new Set(Object.values(c.tracks).map(t => t.location.kind))
   assert.deepEqual([...kinds].sort(), ["url", "zip"])
   const openLofi = Object.values(c.tracks).filter(t => t.location.kind === "zip")
