@@ -65,7 +65,7 @@ five redirects (closing intermediate redirect responses without reading their
 bodies) under active transfer-time and wire-size limits. While streaming,
 decompression and transfer sizes are capped against the catalog's recorded size
 in bounded in-memory queues (~1 MiB per consumer), mpv and ffmpeg are locked to
-MP3 input with playlist/reference loading disabled, and a full-track CRC-32
+the catalog format (MP3, Ogg Vorbis or WAV) with playlist/reference loading disabled, and a full-track CRC-32
 mismatch raises `changed` at the end of the stream.
 
 ## Features
@@ -122,8 +122,8 @@ doesn't go that way and has no such gap.
 | Stopped | No processes. About 2.5 MB inside the shell (the catalog in memory). 0.0% CPU. |
 | Playing | mpv: 41 MB private, 39 to 52 MB proportional, 68 to 82 MB resident; 0.5% of one core. The shell: 0.0% with a still bar item, 2.4% with the plain surface following the music. See [surfaces](surfaces.md#what-it-costs-to-animate) for why that number is the surface's to keep down. |
 | Per track | The fetcher for one to three seconds: 32 MB peak, 0.1 to 0.3 s of CPU. With features wanted, `ffmpeg` beside it: 52 MB peak, 1.0 to 3.5 s of CPU. Then both are gone. |
-| Paused | mpv stays, at 0.0% CPU, for ten minutes; then it is let go and paused costs what stopped does. Resuming after that fetches the rest of the track again and carries on from about the same place. |
-| Data | The track, once per play: 1.7 to 9.7 MB, median 3.2 MB for Open Lo-Fi and 4.1 MB for the Internet Archive genres. About 75 MB an hour. Nothing is cached, so a track heard twice is fetched twice. |
+| Paused | mpv stays, at 0.0% CPU, for ten minutes; then it is let go and paused costs what stopped does. After that, MP3 resumes from an approximate byte offset. Ogg and WAV need their headers, so both the player and the analyzer read from the start and trim to the saved position. |
+| Data | The track, once per play: about 1 to 23 MB, median 3.2 MB for Open Lo-Fi and 4.1 MB for the Internet Archive genres. The original music averaged about 75 MB an hour. Nature uses uncompressed stereo WAV at about 691 MB an hour. Nothing is cached, so a track heard twice is fetched twice. |
 | To first sound | Open Lo-Fi: first bytes in 0.2 to 0.4 s, sound in 0.5 s from cold. Internet Archive: first bytes in 0.7 to 0.8 s, sound in 1.1 s. A skip adds 0.26 s of deliberate wait (below). |
 
 ## Behaviour worth knowing
@@ -154,26 +154,33 @@ doesn't go that way and has no such gap.
 ## Music sources and licenses
 
 No audio files are bundled in this repository. `catalog/catalog.json` stores
-470 pointers across 16 moods, generated from upstream metadata by
+547 pointers across 19 moods, generated from upstream metadata by
 `tools/build_catalog.py`:
 
 - **[Open Lo-Fi](https://github.com/btahir/open-lofi)** (`v1.0.0` release ZIP):
   166 CC0 MP3 tracks across 10 moods, fetched per-track by byte range directly
   from the release archive and verified against the catalog's header and CRC-32.
 - **[Alec Penn Radio](https://archive.org/search?query=creator%3A%22Alec+Penn+Radio%22)**
-  on the Internet Archive (Lo-Fi, Neo-Classical, and Psychedelic Jazz): 285 CC0
+  on the Internet Archive (Lo-Fi, Neo-Classical, Psychedelic Jazz, Chillstep,
+  Synthwave and Meditation Zen): 356 CC0
   MP3 tracks fetched by direct URL and verified by size and CRC-32.
 - **[mood-audio](https://github.com/0xBreadguy/mood-audio/releases/tag/v0.1.0)** adds
   19 CC0 recordings generated with ACE-Step 1.5. Deep Focus, Terminal and Orbit
   each have five tracks. Chillhop, Zen, Hybrid and Jazz Lounge each gain one.
   The builder pins the release index by SHA-256 and checks its CC0 dedication.
   The plugin streams individual MP3s from GitHub and checks size and CRC-32.
+- **[CC0 Media Library](https://github.com/jfpx/cc0-media-library/releases/tag/music-v1)**
+  supplies three Ogg Vorbis tracks from its release ZIP. Two join Ambient
+  Drift and one joins Jazz Lounge.
+- **[Leminno](https://github.com/Leminno-org/ambient-sounds-library)** supplies
+  three CC0 field recordings for Nature. The builder uses the pinned manifest
+  and the original creators’ Freesound pages. No procedural sounds are included.
 
 Each track records its source page and license. The builder refuses non-CC0 tracks.
 
 ## Known limits
 
-- A full listening pass across all 470 tracks has not been completed yet.
+- A full listening pass across all 547 tracks has not been completed yet.
 - Physical trackpad deltas, multi-monitor setups, vertical bars, sleep/resume,
   and Bluetooth/device switches have had limited testing outside Omabox.
 - Streaming depends on GitHub Releases and the Internet Archive continuing to

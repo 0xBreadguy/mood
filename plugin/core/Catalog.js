@@ -130,7 +130,9 @@ function build(catalogText, categoriesText) {
       continue
     }
     var seconds = typeof raw.seconds === "number" && raw.seconds > 0 && raw.seconds < 3600 ? raw.seconds : 0
-    var track = { id: raw.id, mood: mood.id, title: plain(raw.title), creator: plain(raw.creator),
+    var format = raw.format === undefined ? "mp3" : raw.format
+    if (format !== "mp3" && format !== "ogg" && format !== "wav") { out.skipped++; continue }
+    var track = { id: raw.id, mood: mood.id, format: format, title: plain(raw.title), creator: plain(raw.creator),
                   page: isHttps(raw.page) ? raw.page : "", license: plain(raw.license, 40),
                   size: size, seconds: seconds, location: loc }
     out.tracks[track.id] = track
@@ -148,5 +150,12 @@ function fetchSpec(track, startFraction) {
   for (var key in track.location) spec[key] = track.location[key]
   spec.size = track.size
   spec.start = startFraction > 0 && startFraction < 0.98 ? startFraction : 0
+  // WAV and Ogg need their headers. Both decoders trim the same number of
+  // seconds after opening the complete stream on a long-pause resume.
+  if (track.format === "ogg" || track.format === "wav") {
+    spec.format = track.format
+    spec.trim = spec.start * track.seconds
+    spec.start = 0
+  }
   return spec
 }

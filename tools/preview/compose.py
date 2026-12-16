@@ -74,7 +74,7 @@ for m in moods:
     if x + w > W - 104:
         x, y = x0, y + 42
     d.text((x, y), m, font=f, fill=ACCENT if m == "Late Night" else TEXT, anchor="ls")
-    x += w + 34
+    x += w + 26
 d.text((x0, y + 58), f"{len(moods)} moods  ·  {len(tracks)} free CC0 tracks  ·  click to play, scroll to skip",
        font=small, fill=MUTED, anchor="ls")
 

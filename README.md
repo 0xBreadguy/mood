@@ -12,7 +12,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Platform: Omarchy](https://img.shields.io/badge/platform-Omarchy-5c6b73)
 ![Built with: QML & Python](https://img.shields.io/badge/built%20with-QML%20%26%20Python-4b6f92)
-[![Catalog: 16 moods · 470 CC0 tracks](https://img.shields.io/badge/catalog-16%20moods%20%C2%B7%20470%20CC0%20tracks-2ea44f)](catalog/categories.json)
+[![Catalog: 19 moods · 547 CC0 tracks](https://img.shields.io/badge/catalog-19%20moods%20%C2%B7%20547%20CC0%20tracks-2ea44f)](catalog/categories.json)
 ![Stage: experimental](https://img.shields.io/badge/stage-experimental-777777)
 
 A quiet music plugin for [Omarchy](https://omarchy.org). Pick a mood, press
@@ -20,19 +20,23 @@ play, and get back to what you're doing. One small comb in your bar shows the
 mood and whether music is playing — and it's also the control. No song titles,
 album art, or queue clutter.
 
-It streams 470 CC0 tracks one at a time on demand from
+It streams 547 CC0 tracks one at a time on demand from
 [Open Lo-Fi](https://github.com/btahir/open-lofi),
-[Alec Penn Radio](https://archive.org/search?query=creator%3A%22Alec+Penn+Radio%22), and
-[mood-audio](https://github.com/0xBreadguy/mood-audio/releases/tag/v0.1.0).
+[Alec Penn Radio](https://archive.org/search?query=creator%3A%22Alec+Penn+Radio%22),
+[mood-audio](https://github.com/0xBreadguy/mood-audio/releases/tag/v0.1.0),
+[CC0 Media Library](https://github.com/jfpx/cc0-media-library), and
+[Leminno](https://github.com/Leminno-org/ambient-sounds-library).
+Try Chillstep or Synthwave for a beat, Zen for meditation, or Nature for
+rain, a stream, and a daytime forest.
 Nothing gets downloaded in bulk, nothing is saved to disk, and nothing plays
 until you ask.
 
-> Experimental, checked on Omarchy 4.5.0. A full listening pass across all 470
+> Experimental, checked on Omarchy 4.5.0. A full listening pass across all 547
 > tracks is still ahead.
 
 ![The mood bar item rolling through its states, gestures, and mood switches at real speed (4× enlarged)](docs/states.gif)
 
-Right-click the bar item for all 16 moods, manual controls, and settings —
+Right-click the bar item for all 19 moods, manual controls, and settings —
 including picking a custom highlight color straight off your screen:
 
 ![The mood popup: first-open bar controls, manual controls, and custom highlight settings](docs/popup.png)
@@ -72,7 +76,7 @@ as you — so here's everything it does outside its own folder:
 
 - **Network:** only when you press play, and only over HTTPS (including
   redirects, up to 5 hops) to fetch one track at a time from `archive.org` and
-  the Open Lo-Fi and mood-audio GitHub releases (and their CDN redirect hosts). No accounts,
+  GitHub Releases (and their CDN redirect hosts). No accounts,
   no analytics.
 - **Processes:** `mpv` plays, a small Python fetcher streams the track into it,
   `ffmpeg` analyzes each track for a second or two, and `hyprpicker` runs only

@@ -122,3 +122,13 @@ test("outstanding requests are bounded and cleared across loads", () => {
   assert.deepEqual(s.feed({ request_id: cmds[1].request_id, error: "success", data: { playlist_entry_id: 9 } }), [])
   assert.deepEqual(s.feed({ request_id: ask.request_id, error: "success", data: 5 }), [])
 })
+
+test("Ogg and WAV loads keep their format and resume filter local to the track", () => {
+  const s = M.create()
+  for (const format of ["ogg", "wav"]) {
+    const load = trim => s.load(1, "/test", "Nature", { format, trim })[1].command
+    assert.deepEqual(load(0), ["loadfile", "/test", "replace", -1, { "demuxer-lavf-format": format }])
+    assert.equal(load(2.5)[4].af, "lavfi=[atrim=start=2.500000,asetpts=PTS-STARTPTS]")
+  }
+  assert.deepEqual(s.load(2, "/next", "Zen", {})[1].command, ["loadfile", "/next", "replace"])
+})

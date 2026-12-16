@@ -4,7 +4,7 @@
   "name": "mood",
   "version": "0.1.2",
   "author": "0xBreadguy",
-  "description": "Background music that lives in your bar. Pick a mood, hit play, and get back to work. 16 moods and 470 free tracks, streamed one at a time. Nothing plays until you click it.",
+  "description": "Background music that lives in your bar. Pick a mood, hit play, and get back to work. 19 moods and 547 free tracks, streamed one at a time. Nothing plays until you click it.",
   "kinds": [
     "service",
     "bar-widget"

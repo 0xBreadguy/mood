@@ -55,13 +55,21 @@ function create() {
 
   // Load `path` as load number `seq`. `title` is what the desktop is told is
   // playing: the mood's name, never the track's.
-  s.load = function(seq, path, title) {
+  s.load = function(seq, path, title, spec) {
+    var load = ["loadfile", String(path), "replace"]
+    // File-local options expire before the next track or media-key marker.
+    if (spec && (spec.format === "ogg" || spec.format === "wav")) {
+      var options = { "demuxer-lavf-format": spec.format }
+      if (typeof spec.trim === "number" && spec.trim > 0 && spec.trim < 3600)
+        options.af = "lavfi=[atrim=start=" + spec.trim.toFixed(6) + ",asetpts=PTS-STARTPTS]"
+      load.push(-1, options)
+    }
     s.entries = Object.create(null)
     s.waiting = Object.create(null)
     s.current = null
     return [
       request(["set_property", "force-media-title", String(title || "mood")]),
-      request(["loadfile", String(path), "replace"], { role: "track", seq: seq }),
+      request(load, { role: "track", seq: seq }),
       request(["loadfile", SKIP_MARKER, "append"], { role: "skip", seq: seq }),
       request(["loadfile", BACK_MARKER, "insert-at", 0], { role: "back", seq: seq }),
       request(["set_property", "pause", false])

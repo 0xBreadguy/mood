@@ -85,8 +85,8 @@ away
 # ---- loading and the catalog
 check "the plugin loads and plays nothing by itself" "$(field .state)" stopped
 count=$(field .mood.of)
-check "sixteen moods" "$count" 16
-check "470 tracks in the catalog" "$(field .catalog.tracks)" 470
+check "nineteen moods" "$count" 19
+check "547 tracks in the catalog" "$(field .catalog.tracks)" 547
 check "no player process while stopped" "$(inbox 'pgrep -c -x mpv')" 0
 shot state-stopped
 
@@ -121,6 +121,14 @@ expect_state "a mood-audio release track plays" playing
 pause_for 2500ms
 check "it is a mood-audio track" "$(field '.track.id | split(":")[0]')" mood-audio
 check "its checksum matched" "$(field .data.lastTrackVerified)" true
+ipc "set nature" >/dev/null
+expect_state "a field recording plays as WAV" playing
+check "it is a Nature recording" "$(field '.track.id | split(":")[0]')" leminno
+for _ in $(seq 1 40); do
+  [ "$(field .features.available)" = true ] && break
+  pause_for 250ms
+done
+check "WAV features are published" "$(field .features.available)" true
 ipc "set lo-fi" >/dev/null
 expect_state "a direct link from the Internet Archive plays" playing
 pause_for 2500ms

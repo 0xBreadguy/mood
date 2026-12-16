@@ -223,9 +223,9 @@ Item {
       },
       startPlayer: root.startPlayer,
       stopPlayer: root.stopPlayer,
-      playerLoad: function(seq, title) {
+      playerLoad: function(seq, title, track, startFraction) {
         if (!session) return
-        var commands = session.load(seq, root.fifoPath(seq), title)
+        var commands = session.load(seq, root.fifoPath(seq), title, Catalog.fetchSpec(track, startFraction))
         for (var i = 0; i < commands.length; i++) root.send(commands[i])
       },
       playerCommand: function(command) { if (session) root.send(session.command(command)) },

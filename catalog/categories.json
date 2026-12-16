@@ -16,7 +16,10 @@
     "psychedelic-jazz",
     "deep-focus",
     "terminal",
-    "orbit"
+    "orbit",
+    "chillstep",
+    "synthwave",
+    "nature"
   ],
   "names": {
     "chillhop": "Chillhop",
@@ -34,6 +37,9 @@
     "psychedelic-jazz": "Psychedelic Jazz",
     "deep-focus": "Deep Focus",
     "terminal": "Terminal",
-    "orbit": "Orbit"
+    "orbit": "Orbit",
+    "chillstep": "Chillstep",
+    "synthwave": "Synthwave",
+    "nature": "Nature"
   }
 }

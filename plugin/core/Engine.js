@@ -18,7 +18,7 @@
 //
 // Effects (fx):
 //   now() -> ms                       timer(name, ms)  ms < 0 cancels
-//   startPlayer() / stopPlayer()      playerLoad(seq, title)
+//   startPlayer() / stopPlayer()      playerLoad(seq, title, track, startFraction)
 //   playerCommand([..])               playerAsk(property)
 //   startFetcher(seq, track, startFraction) / stopFetcher()
 //   featuresReset()                   save(moodId)
@@ -342,7 +342,7 @@ function create(fx, catalog, deps, options) {
     if (msg.ev === "ready") {
       if (e.status === "loading" && e.player === "ready") {
         e.loadedSeq = seq
-        fx.playerLoad(seq, mood() ? mood().label : "mood")
+        fx.playerLoad(seq, mood() ? mood().label : "mood", track(), e.startFraction)
       }
     } else if (msg.ev === "first") {
       e.firstByteMs = Number(msg.ms) || 0

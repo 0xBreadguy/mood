@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fetch one track and hand it to the player as it arrives. Keeps nothing.
 
-The plugin's service runs this once per track. It writes the track's MP3 bytes into a
+The plugin's service runs this once per track. It writes the track's audio bytes into a
 named pipe the player reads, and, when asked, sends the same bytes through ffmpeg once to
 measure loudness, three frequency bands and onsets for the bar's visual.
 
@@ -305,6 +305,14 @@ def validate_spec(spec):
         spec["start"] = max(0.0, min(0.98, start))
     else:
         spec["start"] = 0.0
+    fmt = spec.get("format", "mp3")
+    trim = spec.get("trim", 0)
+    if fmt not in ("mp3", "ogg", "wav"):
+        raise ValueError("invalid audio format")
+    if type(trim) not in (float, int) or not 0 <= trim < 3600:
+        raise ValueError("invalid trim")
+    if (fmt == "mp3" and trim) or (fmt != "mp3" and spec["start"]):
+        raise ValueError("invalid resume for audio format")
     spec.pop("verified", None)
     crc = spec.get("crc32")
     if not _is_crc(crc):
@@ -634,7 +642,7 @@ ANALYSIS = (
 class Analyzer:
     """Run the track through ffmpeg once, off to the side, and report features in batches."""
 
-    def __init__(self):
+    def __init__(self, fmt="mp3", trim=0):
         self.proc = None
         self.q = queue.Queue(maxsize=QUEUE_CHUNKS)
         self.dead = threading.Event()
@@ -645,9 +653,10 @@ class Analyzer:
         if not exe:
             self._nofeatures("ffmpeg is not installed")
             return
+        filters = (f"atrim=start={trim:.6f},asetpts=PTS-STARTPTS," if trim else "") + ANALYSIS
         cmd = [exe, "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1",
-               "-protocol_whitelist", "pipe", "-f", "mp3", "-i", "pipe:0",
-               "-vn", "-sn", "-dn", "-filter_complex", ANALYSIS, "-f", "null", "-"]
+               "-protocol_whitelist", "pipe", "-f", fmt, "-i", "pipe:0",
+               "-vn", "-sn", "-dn", "-filter_complex", filters, "-f", "null", "-"]
         nice_exe = shutil.which("nice")
         if nice_exe:
             cmd = [nice_exe, "-n", "15"] + cmd
@@ -905,7 +914,7 @@ def run(spec, out, analyze, source=None, dir_fd=None, name=None):
         fifo_st = os.lstat(fifo_name, dir_fd=dfd)
         fifo_id = (fifo_st.st_dev, fifo_st.st_ino)
 
-        analyzer = Analyzer() if analyze else None
+        analyzer = Analyzer(spec.get("format", "mp3"), spec.get("trim", 0)) if analyze else None
 
         def download():
             gen = None

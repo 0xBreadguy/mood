@@ -15,12 +15,12 @@ const doc = (tracks, extra = {}) => JSON.stringify({ version: 1, generated: "202
   categories: [{ id: "calm", source: "s", label: "Calm & Quiet Rooms" }, { id: "busy", source: "s", label: "Busy" }],
   tracks, ...extra })
 
-test("the catalog in the repo reads cleanly: sixteen moods, 470 tracks, both location kinds", () => {
+test("the catalog in the repo reads cleanly: nineteen moods, 547 tracks, both location kinds", () => {
   const c = C.build(read("catalog.json"), read("categories.json"))
   assert.equal(c.error, "")
   assert.equal(c.skipped, 0)
-  assert.equal(c.moods.length, 16)
-  assert.equal(Object.keys(c.tracks).length, 470)
+  assert.equal(c.moods.length, 19)
+  assert.equal(Object.keys(c.tracks).length, 547)
   assert.deepEqual(c.moods.map(m => m.id), JSON.parse(read("categories.json")).order)
   for (const m of c.moods) {
     assert.ok(m.label.length > 0 && m.label.length <= 24, m.label)
@@ -40,7 +40,7 @@ test("the catalog in the repo reads cleanly: sixteen moods, 470 tracks, both loc
   assert.deepEqual(counts, { "deep-focus": 5, terminal: 5, orbit: 5, chillhop: 1, "asian-lofi": 1, hybrid: 1, jazzhop: 1 })
   const kinds = new Set(Object.values(c.tracks).map(t => t.location.kind))
   assert.deepEqual([...kinds].sort(), ["url", "zip"])
-  const openLofi = Object.values(c.tracks).filter(t => t.location.kind === "zip")
+  const openLofi = Object.values(c.tracks).filter(t => t.id.startsWith("open-lofi:"))
   assert.equal(openLofi.length, 166)
   assert.ok(openLofi.every(t => t.location.url.startsWith("https://github.com/btahir/open-lofi/releases/download/")))
 })
@@ -106,4 +106,24 @@ test("the fetch request carries the location, the size and where to start", () =
   assert.equal(z.archive_size, 10000)
   assert.equal(z.start, 0.25)
   assert.equal(C.fetchSpec(c.tracks["s:z"], 5).start, 0, "an absurd start is ignored")
+})
+
+test("new sources expand the existing moods and only the selected field recordings form Nature", () => {
+  const c = C.build(read("catalog.json"), read("categories.json"))
+  const tracks = Object.values(c.tracks)
+  for (const [prefix, mood, count] of [
+    ["ia:alecpennradio-chillstep:", "chillstep", 39], ["ia:alecpennradio-synthwave:", "synthwave", 11],
+    ["ia:alecpennradio-meditation-zen:", "asian-lofi", 21], ["leminno:", "nature", 3],
+    ["cc0-media:", "ambient-lofi", 2], ["cc0-media:", "jazzhop", 1]
+  ]) {
+    assert.equal(tracks.filter(t => t.id.startsWith(prefix) && t.mood === mood).length, count)
+  }
+  for (const t of tracks) {
+    const spec = C.fetchSpec(t, 0.5)
+    if (t.format === "mp3") { assert.equal(spec.start, 0.5); continue }
+    assert.equal(spec.format, t.id.startsWith("leminno:") ? "wav" : "ogg")
+    assert.equal(spec.start, 0)
+    assert.equal(spec.trim, t.seconds / 2)
+  }
+  assert.equal(C.build(doc([track({ format: "unknown" })]), "{}").skipped, 1)
 })

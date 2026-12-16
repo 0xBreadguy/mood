@@ -212,6 +212,15 @@ class Generator(unittest.TestCase):
             with self.assertRaisesRegex(catalog.CatalogError, "CC0"):
                 catalog.mood_audio(get, {"chillhop"})
 
+    def test_nature_selection_requires_pinned_cc0_field_recordings(self):
+        raw = json.dumps({"sounds": [{"sound_id": key, "license": "CC-BY-4.0"}
+                                    for key in catalog.NATURE_SELECTION]}).encode()
+        with self.assertRaisesRegex(catalog.CatalogError, "index changed"):
+            catalog.nature_recordings(lambda url: (raw, {}))
+        with mock.patch.object(catalog, "NATURE_SHA256", hashlib.sha256(raw).hexdigest()):
+            with self.assertRaisesRegex(catalog.CatalogError, "CC0"):
+                catalog.nature_recordings(lambda url: (raw, {}))
+
     def test_the_catalog_in_the_repo_is_valid_and_dump_round_trips(self):
         with open(os.path.join(ROOT, "catalog", "catalog.json"), encoding="utf-8") as f:
             text = f.read()
@@ -219,7 +228,7 @@ class Generator(unittest.TestCase):
             names = json.load(f)
         doc = json.loads(text)
         summary = catalog.validate(doc, names)
-        self.assertEqual((summary["tracks"], summary["categories"]), (470, 16))
+        self.assertEqual((summary["tracks"], summary["categories"]), (547, 19))
         self.assertEqual(catalog.dump(doc), text, "the file is exactly what the generator writes")
         self.assertNotIn("@", text, "no addresses")
 
@@ -868,6 +877,11 @@ class Request(unittest.TestCase):
                     "size": 1000, "start": 0.0}
         bad_specs = [
             "[]",
+            json.dumps(dict(good_url, format="unknown")),
+            json.dumps(dict(good_url, format="wav", start=0.5)),
+            json.dumps(dict(good_url, trim=1)),
+            json.dumps(dict(good_zip, format="ogg", trim="invalid")),
+            json.dumps(dict(good_zip, format="ogg", trim=3600)),
             json.dumps(dict(good_url, size=0)),
             json.dumps(dict(good_url, size=-1)),
             json.dumps(dict(good_url, size=True)),

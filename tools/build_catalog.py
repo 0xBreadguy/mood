@@ -9,6 +9,8 @@ every track, where its bytes are and what is known about it:
                     its data starts). A track is a byte range inside that one file.
   Internet Archive  the metadata API for each item. A track is a direct link.
   mood-audio        a pinned release index. Each MP3 is an individual asset.
+  CC0 Media Library pinned track metadata and selected Ogg members of a release ZIP.
+  Leminno           pinned recording metadata for three WAV release assets.
 
     tools/build_catalog.py            fetch the metadata and rewrite catalog/catalog.json
     tools/build_catalog.py --check    validate the catalog already in the repo; no network
@@ -29,7 +31,19 @@ OPENLOFI_ASSET = "openlofi.zip"
 MOOD_AUDIO = "https://github.com/0xBreadguy/mood-audio/releases"
 MOOD_AUDIO_TAG = "v0.1.0"
 MOOD_AUDIO_SHA256 = "48d048bf7db4df8e7c29733221149e937034d729290ce378c9f047d47cdc9d92"
-IA_ITEMS = ["alecpennradio-lofi", "alecpennradio-neo-classical", "alecpennradio-psychedelic-jazz"]
+IA_ITEMS = ["alecpennradio-lofi", "alecpennradio-neo-classical", "alecpennradio-psychedelic-jazz",
+            "alecpennradio-chillstep", "alecpennradio-synthwave", "alecpennradio-meditation-zen"]
+MEDIA_INDEX = "https://raw.githubusercontent.com/jfpx/cc0-media-library/music-v1/music/v1/catalog.json"
+MEDIA_SHA256 = "037eb6e943b0f6f8aa6b38de6ee98fe1c36e534c918735df6da432709aa824d3"
+MEDIA_SELECTION = {
+    "heavenly-loop": "ambient-lofi",
+    "abstraction-53d916cd9bff3ff8173fd63e": "jazzhop",
+    "abstraction-8fae5917ba33861a49611966": "ambient-lofi",
+}
+NATURE_INDEX = "https://raw.githubusercontent.com/Leminno-org/ambient-sounds-library/v0.4.0-preview/manifest.json"
+NATURE_SHA256 = "af4ff500e913c4b23675857345e93b3b6a43840feb5d4bfdd5da35ab25697905"
+# CRCs computed from the WAVs after verifying their SHA-256 against this manifest.
+NATURE_SELECTION = {"rain-soft": "364ab619", "water-stream": "ac95084b", "nature-forest-day": "2a61a7b5"}
 CC0 = "https://creativecommons.org/publicdomain/zero/1.0/"
 INDEX_TAIL = 65536
 MAX_TITLE = 120
@@ -211,13 +225,17 @@ def archive_item(item, meta):
 
 # ---- mood-audio --------------------------------------------------------------------
 
+def pinned_index(get, url, digest):
+    raw, _ = get(url)
+    if hashlib.sha256(raw).hexdigest() != digest:
+        raise CatalogError(f"{url}: collection index changed")
+    return json.loads(raw)
+
+
 def mood_audio(get, existing):
     """Read the reviewed release index and reuse the plugin's existing category IDs."""
     url = f"{MOOD_AUDIO}/download/{MOOD_AUDIO_TAG}"
-    raw, _ = get(f"{url}/collection.json")
-    if hashlib.sha256(raw).hexdigest() != MOOD_AUDIO_SHA256:
-        raise CatalogError("mood-audio: collection index changed")
-    index = json.loads(raw)
+    index = pinned_index(get, f"{url}/collection.json", MOOD_AUDIO_SHA256)
     if index.get("version") != 1 or index.get("release") != MOOD_AUDIO_TAG:
         raise CatalogError("mood-audio: wrong index version or release")
     if index.get("license") != "CC0-1.0" or index.get("licenseUrl") != CC0:
@@ -246,6 +264,59 @@ def mood_audio(get, existing):
     return source, cats, tracks
 
 
+def media_library(get):
+    page = "https://github.com/jfpx/cc0-media-library/releases"
+    url = page + "/download/music-v1/music-cc0.zip"
+    index = pinned_index(get, MEDIA_INDEX, MEDIA_SHA256)
+    by_id = {t["id"]: t for t in index["tracks"]}
+    size, entries = zip_index(url, get)
+    archive = {"id": "cc0-media-music-v1", "url": url, "size": size}
+    tracks = []
+    for key, category in MEDIA_SELECTION.items():
+        t = by_id[key]
+        name = t["path"]
+        e = entries[name]
+        if (t["license"] != "CC0-1.0" or t["licenseUrl"] != CC0 or not name.endswith(".ogg")
+                or t["format"] != "ogg-vorbis-44100-stereo" or t["bytes"] != e["size"]):
+            raise CatalogError(f"{key}: expected a CC0 Ogg recording matching the archive")
+        head, _ = get(url, e["header"], e["header"] + 30 + len(name.encode()))
+        tracks.append({
+            "id": "cc0-media:" + key, "category": category, "title": clean(t["title"]),
+            "creator": clean(t["author"]), "page": t["source"], "license": t["license"],
+            "format": "ogg", "size": e["size"], "seconds": t["durationMs"] / 1000,
+            "location": {"kind": "zip", "archive": archive["id"], "name": name, "header": e["header"],
+                         "offset": local_data_offset(head, e["header"], name), "length": e["length"],
+                         "method": e["method"], "crc32": f"{e['crc32']:08x}"},
+        })
+    source = {"id": "cc0-media", "name": "CC0 Media Library", "creator": "jfpx",
+              "page": page + "/tag/music-v1", "license": "CC0-1.0", "licenseUrl": CC0,
+              "licenseNote": "The index links each recording to its creator and CC0 declaration.",
+              "revision": {"release": "music-v1", "indexSha256": MEDIA_SHA256}}
+    return source, archive, tracks
+
+
+def nature_recordings(get):
+    index = pinned_index(get, NATURE_INDEX, NATURE_SHA256)
+    by_id = {t["sound_id"]: t for t in index["sounds"]}
+    tracks = []
+    for key, crc in NATURE_SELECTION.items():
+        t = by_id[key]
+        if t["license"] != "CC0-1.0" or t["license_url"] != CC0 or t["encoding"] != "PCM16 WAV":
+            raise CatalogError(f"{key}: expected a CC0 WAV recording")
+        tracks.append({
+            "id": "leminno:" + key, "category": "nature", "title": clean(t["original_title"]),
+            "creator": clean(t["creator"]), "page": t["source_url"], "license": t["license"],
+            "format": "wav", "size": t["asset_bytes"], "seconds": t["duration_seconds"],
+            "location": {"kind": "url", "url": t["url"], "crc32": crc},
+        })
+    source = {"id": "leminno", "name": "Ambient Sounds", "creator": "Leminno",
+              "page": "https://github.com/Leminno-org/ambient-sounds-library/releases/tag/v0.4.0-preview",
+              "license": "CC0-1.0", "licenseUrl": CC0,
+              "licenseNote": "The manifest identifies each CC0 field recording and its Freesound creator.",
+              "revision": {"release": "v0.4.0-preview", "indexSha256": NATURE_SHA256}}
+    return source, {"id": "nature", "source": "leminno", "label": "Nature"}, tracks
+
+
 # ---- assemble, validate, write -----------------------------------------------------
 
 def build(get=fetch, log=lambda m: None, today=None):
@@ -255,11 +326,20 @@ def build(get=fetch, log=lambda m: None, today=None):
     for item in IA_ITEMS:
         meta = json.loads(get(f"https://archive.org/metadata/{item}")[0])
         s, c, t = archive_item(item, meta)
-        sources.append(s); categories.append(c); tracks += t
+        if item == "alecpennradio-meditation-zen":
+            for track in t:
+                track["category"] = "asian-lofi"
+        else:
+            categories.append(c)
+        sources.append(s); tracks += t
         log(f"{item}: {len(t)} tracks")
     s, c, t = mood_audio(get, {cat["id"] for cat in categories})
     sources.append(s); categories += c; tracks += t
     log(f"mood-audio: {len(t)} tracks")
+    s, a, t = media_library(get)
+    sources.append(s); archives.append(a); tracks += t
+    s, c, t = nature_recordings(get)
+    sources.append(s); categories.append(c); tracks += t
     counts = {}
     for t in tracks:
         counts[t["category"]] = counts.get(t["category"], 0) + 1
@@ -292,6 +372,10 @@ def validate(catalog, categories_file=None):
                 raise CatalogError(f"{t.get('id')}: missing {key}")
         if t["license"] != "CC0-1.0":
             raise CatalogError(f"{t['id']}: expected CC0")
+        if t["license"] != "CC0-1.0":
+            raise CatalogError(f"{t['id']}: expected CC0")
+        if t.get("format", "mp3") not in ("mp3", "ogg", "wav"):
+            raise CatalogError(f"{t['id']}: unsupported audio format")
         if t["id"] in ids:
             raise CatalogError(f"duplicate track id {t['id']}")
         ids.add(t["id"])
