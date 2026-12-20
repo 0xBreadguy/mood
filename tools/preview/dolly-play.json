@@ -1,0 +1,120 @@
+{
+  "schema_version": "0.1",
+  "meta": {
+    "name": "mood-preview-play",
+    "fps": 30,
+    "duration_sec": 1.0,
+    "resolution": [
+      1520,
+      656
+    ],
+    "seed": 42
+  },
+  "stage": {
+    "background_mode": "cyclorama",
+    "background_color": [
+      0.008,
+      0.009,
+      0.014
+    ],
+    "cyclorama_inner": [
+      0.048,
+      0.052,
+      0.084
+    ],
+    "cyclorama_outer": [
+      0.006,
+      0.007,
+      0.011
+    ],
+    "plane_width_m": 1.6,
+    "corner_radius_px": 14,
+    "bezel_mm": 4
+  },
+  "lens": {
+    "focal_length_mm": 85,
+    "aperture_fstop": 2.8,
+    "focus_distance_m": 1.6,
+    "max_coc_px": 22
+  },
+  "surface": {
+    "virtual_resolution": [
+      400,
+      130
+    ],
+    "subpixel_layout": "rgb_stripe",
+    "subpixel_strength": 0.3,
+    "subpixel_peak": 1.14,
+    "subpixel_gain": 1.9,
+    "pixel_gap": 0.08,
+    "glass_reflectivity": 0.16,
+    "glass_roughness": 0.18,
+    "light_pool_intensity": 0.36,
+    "light_pool_pos": [
+      0.22,
+      0.38,
+      0.9
+    ],
+    "light_pool_spread": [
+      0.85,
+      0.55
+    ],
+    "light_pool_color": [
+      0.95,
+      0.96,
+      1.0
+    ]
+  },
+  "film": {
+    "bloom_intensity": 0.2,
+    "bloom_threshold": 0.78,
+    "bloom_radius": 1.2,
+    "exposure_ev": 0.12,
+    "highlight_shoulder": 0.88,
+    "vignette": 0.2,
+    "grain_amount": 0.01,
+    "grain_size": 1,
+    "chromatic_aberration": 0.04,
+    "axial_ca": 0.02
+  },
+  "states": [
+    {
+      "id": "play",
+      "label": "Playing",
+      "t_sec": 0.0,
+      "source": "frames/source.png",
+      "transition": {
+        "type": "cut",
+        "duration_sec": 0
+      }
+    }
+  ],
+  "keyframes": [
+    {
+      "id": "hero",
+      "t_sec": 0.0,
+      "easing": "cubic_out",
+      "camera": {
+        "position": [
+          0.58,
+          -0.05,
+          1.44
+        ],
+        "target": [
+          0.35,
+          0.06,
+          0.0
+        ],
+        "roll_deg": -1.1
+      },
+      "overrides": {
+        "focus_point_uv": [
+          0.78,
+          0.22
+        ],
+        "aperture_fstop": 2.8
+      }
+    }
+  ],
+  "cues": []
+}
