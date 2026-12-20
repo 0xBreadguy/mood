@@ -26,8 +26,10 @@ Read [docs/surfaces.md](docs/surfaces.md) first for the full contract.
 `preview.png` is the plugin marketplace's card and detail image. The card
 keeps only the middle band of it (about y 214–686 of 900), so the pitch lives
 there. Regenerate it with `python3 -I tools/preview/compose.py preview.png`
-from the real Omabox captures beside that script; recapture them if the bar
-item's look changes.
+from the native `@4x` Omabox captures beside that script; when `dolly` is on
+`PATH`, `compose.py` renders both bar cards through `dolly-play.json` and
+`dolly-name.json` (otherwise it falls back to crisp Lanczos scaling).
+Recapture the `@4x` inputs if the bar item's look changes.
 
 ## Music catalog
 

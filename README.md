@@ -34,7 +34,7 @@ until you ask.
 > Experimental, checked on Omarchy 4.5.0. A full listening pass across all 547
 > tracks is still ahead.
 
-![The mood bar item rolling through its states, gestures, and mood switches at real speed (4× enlarged)](docs/states.gif)
+![The mood bar item rolling through its states, gestures, and mood switches](docs/states.gif)
 
 Right-click the bar item for all 19 moods, manual controls, and settings —
 including picking a custom highlight color straight off your screen:
@@ -44,7 +44,7 @@ including picking a custom highlight color straight off your screen:
 Three motion styles follow the plugin's own audio (never system sound):
 **Resonance**, **Impulse**, or **Steady** (`0%` shell CPU):
 
-![Resonance, Impulse, and Steady animations playing over the same track (4× enlarged)](docs/variants.gif)
+![Resonance, Impulse, and Steady animations playing over the same track](docs/variants.gif)
 
 ## Install
 
