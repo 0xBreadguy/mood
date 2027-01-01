@@ -4,29 +4,30 @@
 
 # mood
 
-[![Version 0.1.2](https://img.shields.io/badge/version-0.1.2-555555?style=flat-square)](manifest.json)
+[![Version 0.2.0](https://img.shields.io/badge/version-0.2.0-555555?style=flat-square)](manifest.json)
 [![CI](https://github.com/0xBreadguy/mood/actions/workflows/ci.yml/badge.svg)](https://github.com/0xBreadguy/mood/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 ![Platform: Omarchy](https://img.shields.io/badge/platform-Omarchy-5c6b73?style=flat-square)
 ![Built with: QML & Python](https://img.shields.io/badge/built%20with-QML%20%26%20Python-4b6f92?style=flat-square)
-[![Catalog: 19 moods · 547 CC0 tracks](https://img.shields.io/badge/catalog-19%20moods%20%C2%B7%20547%20CC0%20tracks-2ea44f?style=flat-square)](catalog/categories.json)
+[![Catalog: 19 moods · 554 CC0 tracks](https://img.shields.io/badge/catalog-19%20moods%20%C2%B7%20554%20CC0%20tracks-2ea44f?style=flat-square)](catalog/categories.json)
 
 **Music beneath your work.** A quiet music plugin for [Omarchy](https://omarchy.org) that puts one small acoustic comb in your bar. Pick a mood, hit play, and get back to what you're doing. The comb shows the mood and playback state while doubling as the control, with zero song titles, album art, or queue clutter.
 
 [How it looks](#how-it-looks) · [Install](#install) · [Controls](#controls) · [Go deeper](#go-deeper)
 
-It streams 547 CC0 tracks on demand, one at a time, from
+It streams 554 CC0 tracks on demand, one at a time, from
 [Open Lo-Fi](https://github.com/btahir/open-lofi),
 [Alec Penn Radio](https://archive.org/search?query=creator%3A%22Alec+Penn+Radio%22),
-[mood-audio](https://github.com/0xBreadguy/mood-audio/releases/tag/v0.1.0),
+[mood-audio](https://github.com/0xBreadguy/mood-audio/releases/tag/v0.2.0),
 [CC0 Media Library](https://github.com/jfpx/cc0-media-library), and
 [Leminno](https://github.com/Leminno-org/ambient-sounds-library).
 Try Chillstep or Synthwave for a beat, Zen for meditation, or Nature for
 ambient fieldscapes. Nothing downloads in bulk, nothing touches disk, and
 nothing plays until you ask.
 
-> Checked on Omarchy 4.6.3. A full listening pass across all 547 tracks is
-> still ahead.
+> Checked on Omarchy 4.6.3. All 26 first-party `mood-audio` v0.2.0 tracks were
+> audited for mastering and listening defects; a full listening pass across all
+> 554 catalog tracks is still ahead.
 
 ## How it looks
 

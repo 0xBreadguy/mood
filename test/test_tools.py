@@ -253,7 +253,7 @@ class Generator(unittest.TestCase):
             names = json.load(f)
         doc = json.loads(text)
         summary = catalog.validate(doc, names)
-        self.assertEqual((summary["tracks"], summary["categories"]), (547, 19))
+        self.assertEqual((summary["tracks"], summary["categories"]), (554, 19))
         self.assertEqual(catalog.dump(doc), text, "the file is exactly what the generator writes")
         self.assertNotIn("@", text, "no addresses")
 

@@ -154,7 +154,7 @@ doesn't go that way and has no such gap.
 ## Music sources and licenses
 
 No audio files are bundled in this repository. `catalog/catalog.json` stores
-547 pointers across 19 moods, generated from upstream metadata by
+554 pointers across 19 moods, generated from upstream metadata by
 `tools/build_catalog.py`:
 
 - **[Open Lo-Fi](https://github.com/btahir/open-lofi)** (`v1.0.0` release ZIP):
@@ -164,11 +164,14 @@ No audio files are bundled in this repository. `catalog/catalog.json` stores
   on the Internet Archive (Lo-Fi, Neo-Classical, Psychedelic Jazz, Chillstep,
   Synthwave and Meditation Zen): 356 CC0
   MP3 tracks fetched by direct URL and verified by size and CRC-32.
-- **[mood-audio](https://github.com/0xBreadguy/mood-audio/releases/tag/v0.1.0)** adds
-  19 CC0 recordings generated with ACE-Step 1.5. Deep Focus, Terminal and Orbit
-  each have five tracks. Chillhop, Zen, Hybrid and Jazz Lounge each gain one.
+- **[mood-audio](https://github.com/0xBreadguy/mood-audio/releases/tag/v0.2.0)** adds
+  26 CC0 recordings mastered at 48 kHz: 20 instrumentals generated with Google
+  Lyria 4 (256 kbps CBR MP3 at −16 LUFS across Deep Focus, Terminal, Orbit,
+  Synthwave, Chillstep, Chillhop, Zen, Hybrid, and Jazz Lounge) and 6 Nature
+  fieldscapes generated with OpenAI Sound (Ogg Vorbis at −18 LUFS).
   The builder pins the release index by SHA-256 and checks its CC0 dedication.
-  The plugin streams individual MP3s from GitHub and checks size and CRC-32.
+  The plugin streams individual MP3 and Ogg assets from GitHub and checks size
+  and CRC-32.
 - **[CC0 Media Library](https://github.com/jfpx/cc0-media-library/releases/tag/music-v1)**
   supplies three Ogg Vorbis tracks from its release ZIP. Two join Ambient
   Drift and one joins Jazz Lounge.
@@ -180,7 +183,7 @@ Each track records its source page and license. The builder refuses non-CC0 trac
 
 ## Known limits
 
-- A full listening pass across all 547 tracks has not been completed yet.
+- A full listening pass across all 554 tracks has not been completed yet.
 - Physical trackpad deltas, multi-monitor setups, vertical bars, sleep/resume,
   and Bluetooth/device switches have had limited testing outside Omabox.
 - Streaming depends on GitHub Releases and the Internet Archive continuing to
