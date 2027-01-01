@@ -104,7 +104,7 @@ Swap vertical and sideways scroll in Settings, or script the plugin directly
 - [Surfaces](docs/surfaces.md): how the bar visual works and how to build a
   look of your own.
 - [Contributing](CONTRIBUTING.md): local dev workflow, catalog updates, and
-  tests (`node --test test/`, `bun run test:tear`,
+  tests (`node --test test/*.test.mjs`, `bun run test:tear`,
   `python3 -m unittest discover -s test`, `tools/box-check.sh`).
 
 Omarchy only. [MIT](LICENSE) for the plugin code; streamed tracks keep their

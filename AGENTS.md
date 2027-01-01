@@ -8,7 +8,8 @@
   surface under `plugin/surfaces/`; read `docs/surfaces.md` before adding or
   changing one, and don't put input handling, playback or settings in a
   surface. `plugin/surfaces/plain` is the reference and fallback, not a design.
-- Run `node --test test/`, `python3 -m unittest discover -s test`,
+- Run `node --test test/*.test.mjs`, `bun run test:tear`,
+  `python3 -m unittest discover -s test`,
   `tools/build_catalog.py --check` and `tools/box-check.sh` (Omabox, silent)
   before calling plugin work done. Regenerate `catalog/catalog.json` with
   `tools/build_catalog.py`; don't edit it by hand.

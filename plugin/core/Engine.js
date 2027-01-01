@@ -38,7 +38,7 @@ function create(fx, catalog, deps, options) {
   var o = options || {}
   var e = {
     status: "stopped", wantPlay: false, moodIndex: 0,
-    seq: 0, loadedSeq: -1, playingSeq: -1, player: "down", playerPaused: false,
+    seq: 0, loadedSeq: -1, playingSeq: -1, player: "down", playerPaused: false, unpausePending: false,
     failure: null, attempts: 0, sourceFails: 0, skipOnRetry: false, retryAt: 0,
     released: false, resumeFraction: 0, startFraction: 0, fetchFailure: null,
     posBase: 0, posWall: 0, posRunning: false, duration: 0,
@@ -100,6 +100,7 @@ function create(fx, catalog, deps, options) {
     fx.stopFetcher()
     if (e.player === "ready" && e.loadedSeq >= 0) fx.playerCommand(["stop"])
     e.loadedSeq = -1
+    e.unpausePending = false
     e.posRunning = false
     e.duration = 0
     e.released = false
@@ -175,7 +176,8 @@ function create(fx, catalog, deps, options) {
     var wasWanting = e.wantPlay
     e.wantPlay = true
     if (e.status === "loading" || e.status === "playing") {
-      if (!wasWanting && e.loadedSeq === e.seq && e.player === "ready") {
+      if ((!wasWanting || e.playerPaused) && e.loadedSeq === e.seq && e.player === "ready") {
+        if (e.status === "loading") e.unpausePending = true
         fx.playerCommand(["set_property", "pause", false])
         fx.changed()
       }
@@ -197,6 +199,7 @@ function create(fx, catalog, deps, options) {
 
   e.pause = function() {
     e.wantPlay = false
+    e.unpausePending = false
     if (e.status === "playing"
         || (e.status === "paused" && !e.released && e.loadedSeq === e.seq && e.player === "ready")) {
       fx.playerCommand(["set_property", "pause", true])
@@ -399,6 +402,7 @@ function create(fx, catalog, deps, options) {
     if (!ev) return
     if (ev.type === "pause") {
       e.playerPaused = ev.value
+      if (!ev.value) e.unpausePending = false
       if (e.loadedSeq === e.seq && e.playingSeq === e.seq && (e.status === "playing" || e.status === "paused")
           && (e.status === "paused") !== ev.value) {
         e.wantPlay = !ev.value
@@ -417,7 +421,7 @@ function create(fx, catalog, deps, options) {
         e.posBase = 0
       }
       if (!e.wantPlay && !e.playerPaused) fx.playerCommand(["set_property", "pause", true])
-      else if (e.wantPlay && e.playerPaused) fx.playerCommand(["set_property", "pause", false])
+      if (e.playerPaused && !e.unpausePending) e.wantPlay = false
       setPaused(!e.wantPlay || e.playerPaused)
     } else if (ev.type === "ended") {
       if (ev.seq !== e.seq) return

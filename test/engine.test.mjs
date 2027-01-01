@@ -486,9 +486,23 @@ test("media-key previous while paused with no history reloads paused without unp
   w.e.play()
   assert.equal(w.log.at(-1), "cmd set_property pause false")
   w.e.onPlayer({ type: "started", seq: w.fetch.seq })
-  assert.equal(w.log.at(-1), "cmd set_property pause false")
   w.e.onPlayer({ type: "pause", value: false })
   assert.equal(w.e.status, "playing")
+})
+
+test("outside pause during buffering is respected and resumes in one toggle", () => {
+  const w = world()
+  w.e.play(); w.advance(0); w.playerReady()
+  w.e.onFetcher(w.fetch.seq, { ev: "ready" })
+  const cmdsBefore = w.log.length
+  w.e.onPlayer({ type: "pause", value: true })
+  w.e.onPlayer({ type: "started", seq: w.fetch.seq })
+  assert.equal(w.e.status, "paused")
+  assert.equal(w.e.wantPlay, false)
+  assert.equal(w.log.length, cmdsBefore, "must not undo an external pause on started")
+  w.e.toggle()
+  assert.equal(w.e.wantPlay, true)
+  assert.equal(w.log.at(-1), "cmd set_property pause false")
 })
 
 test("toggle after player dies mid-resume resumes in one click", () => {

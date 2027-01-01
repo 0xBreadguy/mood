@@ -1,5 +1,5 @@
 // The per-mood queue: shuffle without immediate repeats, and a history of
-// tracks that were actually heard. Run: node --test test/
+// tracks that were actually heard. Run: node --test test/*.test.mjs
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { load, seeded } from "./load.mjs"
