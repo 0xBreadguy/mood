@@ -580,7 +580,7 @@ Item {
       '  [ -d "$stale" ] && [ ! -L "$stale" ] && [ -O "$stale" ] || continue; ' +
       '  if [ -f "$stale/.pid" ] && [ ! -L "$stale/.pid" ]; then ' +
       '    owner_pid=$(cat "$stale/.pid" 2>/dev/null || true); ' +
-      '    case "$owner_pid" in [0-9]*) kill -0 "$owner_pid" 2>/dev/null && continue ;; esac; ' +
+      '    case "$owner_pid" in ""|0|*[!0-9]*) ;; *) [ "$owner_pid" != "$PPID" ] && kill -0 "$owner_pid" 2>/dev/null && continue ;; esac; ' +
       '  elif [ -z "$(find "$stale" -maxdepth 0 -mmin +5 2>/dev/null)" ]; then ' +
       '    continue; ' +
       '  fi; ' +

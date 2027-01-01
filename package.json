@@ -3,7 +3,8 @@
   "private": true,
   "description": "Development test harness for mood (Omarchy plugin itself has zero npm/runtime dependencies)",
   "scripts": {
-    "test": "node --test test/",
+    "postinstall": "rm -rf node_modules/.bin",
+    "test": "node --test test/*.test.mjs",
     "test:tear": "rm -rf node_modules/.bin && node ./node_modules/@anomaly/tear/bin/tear.mjs test test/playback.tear.ts --runs 300"
   },
   "devDependencies": {

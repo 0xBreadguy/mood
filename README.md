@@ -25,8 +25,8 @@ Try Chillstep or Synthwave for a beat, Zen for meditation, or Nature for
 ambient fieldscapes. Nothing downloads in bulk, nothing touches disk, and
 nothing plays until you ask.
 
-> Checked on Omarchy 4.6.3. A full listening pass across the external Internet
-> Archive tracks is still ongoing.
+> Checked on Omarchy 4.6.3. A full listening pass across all 547 tracks is
+> still ahead.
 
 ## How it looks
 

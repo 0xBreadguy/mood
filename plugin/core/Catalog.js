@@ -168,8 +168,7 @@ function playerSpec(track, startFraction, paused) {
   var spec = {}
   if (f.format) spec.format = f.format
   if (f.trim > 0) spec.trim = f.trim
-  if (track && typeof track.gainDb === "number" && isFinite(track.gainDb)
-      && track.gainDb >= -18 && track.gainDb <= 12 && Math.abs(track.gainDb) >= 0.05) {
+  if (track && typeof track.gainDb === "number" && isFinite(track.gainDb) && Math.abs(track.gainDb) >= 0.05) {
     spec.gainDb = track.gainDb
   }
   if (paused) spec.paused = true

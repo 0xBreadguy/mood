@@ -482,6 +482,25 @@ test("media-key previous while paused with no history reloads paused without unp
   w.advance(0)
   w.e.onFetcher(w.fetch.seq, { ev: "ready" })
   assert.ok(w.log.at(-1).endsWith(" paused"))
+  // Calling play() during that paused reload unpauses mpv so playback isn't lost.
+  w.e.play()
+  assert.equal(w.log.at(-1), "cmd set_property pause false")
+  w.e.onPlayer({ type: "started", seq: w.fetch.seq })
+  assert.equal(w.log.at(-1), "cmd set_property pause false")
+  w.e.onPlayer({ type: "pause", value: false })
+  assert.equal(w.e.status, "playing")
+})
+
+test("toggle after player dies mid-resume resumes in one click", () => {
+  const w = world()
+  w.playThrough()
+  w.e.pause(); w.e.onPlayer({ type: "pause", value: true })
+  w.e.play()
+  w.e.onPlayerExit({ expected: false, missing: false })
+  assert.equal(w.e.status, "paused")
+  assert.equal(w.e.released, true)
+  w.e.toggle()
+  assert.equal(w.e.status, "loading")
 })
 
 test("user-initiated retry or mood switch resets failure backoff", () => {

@@ -49,7 +49,8 @@ Cloning or pulling this repository must have no live-desktop side effects.
 Run the checks before calling plugin work done:
 
 ```sh
-node --test test/
+bun install --frozen-lockfile
+node --test test/*.test.mjs
 bun run test:tear
 python3 -m unittest discover -s test
 tools/build_catalog.py --check

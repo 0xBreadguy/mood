@@ -18,7 +18,7 @@
 //
 // Effects (fx):
 //   now() -> ms                       timer(name, ms)  ms < 0 cancels
-//   startPlayer() / stopPlayer()      playerLoad(seq, title, track, startFraction)
+//   startPlayer() / stopPlayer()      playerLoad(seq, title, track, startFraction, startPaused)
 //   playerCommand([..])               playerAsk(property)
 //   startFetcher(seq, track, startFraction) / stopFetcher()
 //   featuresReset()                   save(moodId)
@@ -174,8 +174,7 @@ function create(fx, catalog, deps, options) {
   e.play = function() {
     var wasWanting = e.wantPlay
     e.wantPlay = true
-    if (e.status === "loading") return
-    if (e.status === "playing") {
+    if (e.status === "loading" || e.status === "playing") {
       if (!wasWanting && e.loadedSeq === e.seq && e.player === "ready") {
         fx.playerCommand(["set_property", "pause", false])
         fx.changed()
@@ -210,7 +209,8 @@ function create(fx, catalog, deps, options) {
   }
 
   e.toggle = function() {
-    if (e.status === "loading" || ((e.status === "playing" || e.status === "paused") && e.wantPlay)) e.pause()
+    if (e.status === "loading" || (e.status === "playing" && e.wantPlay)
+        || (e.status === "paused" && !e.released && e.wantPlay)) e.pause()
     else e.play()
   }
 
@@ -417,6 +417,7 @@ function create(fx, catalog, deps, options) {
         e.posBase = 0
       }
       if (!e.wantPlay && !e.playerPaused) fx.playerCommand(["set_property", "pause", true])
+      else if (e.wantPlay && e.playerPaused) fx.playerCommand(["set_property", "pause", false])
       setPaused(!e.wantPlay || e.playerPaused)
     } else if (ev.type === "ended") {
       if (ev.seq !== e.seq) return

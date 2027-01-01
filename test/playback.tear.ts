@@ -448,6 +448,8 @@ export default test<Act, TrackState, { playback: typeof playback }>({
       } else {
         expect(s.player, "held-pause-player-ready").toEqual("ready")
         expect(s.loadedSeq, "held-pause-loaded-matches-seq").toEqual(s.seq)
+        assert(!s.wantPlay || s.desiredMpvPause === false, "play-not-lost",
+          `paused with wantPlay=true while mpv pause intent is ${s.desiredMpvPause}`)
       }
     }
 

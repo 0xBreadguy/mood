@@ -74,7 +74,7 @@ Item {
   // ---- comb geometry -------------------------------------------------------
 
   readonly property int moodCount: mood.moods ? mood.moods.length : 0
-  readonly property int tineCount: moodCount === 0 ? 13 : (moodCount <= 21 ? moodCount : 15)
+  readonly property int tineCount: moodCount === 0 ? 19 : (moodCount <= 21 ? moodCount : 15)
   readonly property int activeIndex: {
     if (moodCount <= 1) return 0
     if (moodCount <= 21) return Math.max(0, Math.min(tineCount - 1, mood.moodIndex))
