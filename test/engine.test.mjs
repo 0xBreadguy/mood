@@ -486,6 +486,7 @@ test("media-key previous while paused with no history reloads paused without unp
   w.e.play()
   assert.equal(w.log.at(-1), "cmd set_property pause false")
   w.e.onPlayer({ type: "started", seq: w.fetch.seq })
+  assert.equal(w.e.wantPlay, true, "unpausePending preserves wantPlay until mpv echoes pause=false")
   w.e.onPlayer({ type: "pause", value: false })
   assert.equal(w.e.status, "playing")
 })
