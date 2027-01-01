@@ -288,7 +288,7 @@ check "with the axes swapped, a wheel notch down steps the mood" "$(field .mood.
 setting moodScroll sideways
 setting animation steady; pause_for 500ms
 check "the steady variant stops the measuring" "$(field .features.wanted)" false
-setting animation follow; setting highlight theme; away
+setting animation ''; setting highlight theme; away
 
 # ---- media keys, by the route the keys take
 until_state playing 15

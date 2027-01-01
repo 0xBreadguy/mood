@@ -251,16 +251,30 @@ def mood_audio(get, existing):
             for key, label in index["categories"].items() if key not in existing]
     tracks = []
     for t in index["tracks"]:
-        if (not re.fullmatch(r"[a-z0-9-]+\.mp3", t["file"])
-                or t["id"] != "mood-audio:" + t["file"][:-4]
+        fmt = t.get("format", "mp3")
+        if fmt not in ("mp3", "ogg"):
+            raise CatalogError(f"mood-audio: unsupported format {fmt!r}")
+        ext = "." + fmt
+        if (not re.fullmatch(r"[a-z0-9-]+(?:\.mp3|\.ogg)", t["file"])
+                or not t["file"].endswith(ext)
+                or t["id"] != "mood-audio:" + t["file"][:-len(ext)]
                 or t["category"] not in index["categories"]):
             raise CatalogError("mood-audio: invalid track entry")
-        tracks.append({
+        entry = {
             "id": t["id"], "category": t["category"], "title": clean(t["title"]),
             "creator": source["creator"], "page": page, "license": source["license"],
             "location": {"kind": "url", "url": url + "/" + t["file"], "crc32": t["crc32"]},
             "size": t["size"], "seconds": t["seconds"],
-        })
+        }
+        if fmt != "mp3":
+            entry["format"] = fmt
+        if t.get("gainDb") is not None:
+            gain = t["gainDb"]
+            if isinstance(gain, bool) or not isinstance(gain, (int, float)) or not (-18 <= gain <= 12):
+                raise CatalogError(f"mood-audio: invalid gainDb for {t['id']}")
+            if abs(gain) >= 0.05:
+                entry["gainDb"] = round(float(gain), 2)
+        tracks.append(entry)
     return source, cats, tracks
 
 
@@ -408,6 +422,10 @@ def validate(catalog, categories_file=None):
             raise CatalogError(f"{t['id']}: unknown location kind {loc['kind']}")
         if t.get("seconds") is not None and not (1 <= t["seconds"] <= 3600):
             raise CatalogError(f"{t['id']}: implausible length")
+        if t.get("gainDb") is not None:
+            gain = t["gainDb"]
+            if isinstance(gain, bool) or not isinstance(gain, (int, float)) or not (-18 <= gain <= 12):
+                raise CatalogError(f"{t['id']}: implausible gainDb")
         counts[t["category"]] = counts.get(t["category"], 0) + 1
     for c in catalog["categories"]:
         if c["source"] not in sources:

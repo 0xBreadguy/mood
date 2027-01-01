@@ -58,12 +58,25 @@ function create() {
   s.load = function(seq, path, title, spec) {
     var load = ["loadfile", String(path), "replace"]
     // File-local options expire before the next track or media-key marker.
+    var options = {}
+    var hasOptions = false
     if (spec && (spec.format === "ogg" || spec.format === "wav")) {
-      var options = { "demuxer-lavf-format": spec.format }
-      if (typeof spec.trim === "number" && spec.trim > 0 && spec.trim < 3600)
-        options.af = "lavfi=[atrim=start=" + spec.trim.toFixed(6) + ",asetpts=PTS-STARTPTS]"
-      load.push(-1, options)
+      options["demuxer-lavf-format"] = spec.format
+      hasOptions = true
     }
+    var filters = []
+    if (spec && typeof spec.trim === "number" && isFinite(spec.trim) && spec.trim > 0 && spec.trim < 3600) {
+      filters.push("atrim=start=" + spec.trim.toFixed(6), "asetpts=PTS-STARTPTS", "afade=t=in:d=0.05")
+    }
+    if (spec && typeof spec.gainDb === "number" && isFinite(spec.gainDb)
+        && spec.gainDb >= -18 && spec.gainDb <= 12 && Math.abs(spec.gainDb) >= 0.05) {
+      filters.push("volume=" + spec.gainDb.toFixed(2) + "dB")
+    }
+    if (filters.length > 0) {
+      options.af = "lavfi=[" + filters.join(",") + "]"
+      hasOptions = true
+    }
+    if (hasOptions) load.push(-1, options)
     s.entries = Object.create(null)
     s.waiting = Object.create(null)
     s.current = null
@@ -72,7 +85,7 @@ function create() {
       request(load, { role: "track", seq: seq }),
       request(["loadfile", SKIP_MARKER, "append"], { role: "skip", seq: seq }),
       request(["loadfile", BACK_MARKER, "insert-at", 0], { role: "back", seq: seq }),
-      request(["set_property", "pause", false])
+      request(["set_property", "pause", !!(spec && spec.paused)])
     ]
   }
 

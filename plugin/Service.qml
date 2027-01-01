@@ -159,6 +159,8 @@ Item {
   property var session: null
   property var store: Features.create()
   property int lastFeatureIndex: -1
+  property int featureBatches: 0
+  property bool featuresBroken: false
   property var pendingEvents: []
   property bool syncQueued: false
   property string mprisScript: ""
@@ -223,9 +225,9 @@ Item {
       },
       startPlayer: root.startPlayer,
       stopPlayer: root.stopPlayer,
-      playerLoad: function(seq, title, track, startFraction) {
+      playerLoad: function(seq, title, track, startFraction, startPaused) {
         if (!session) return
-        var commands = session.load(seq, root.fifoPath(seq), title, Catalog.fetchSpec(track, startFraction))
+        var commands = session.load(seq, root.fifoPath(seq), title, Catalog.playerSpec(track, startFraction, startPaused))
         for (var i = 0; i < commands.length; i++) root.send(commands[i])
       },
       playerCommand: function(command) { if (session) root.send(session.command(command)) },
@@ -235,6 +237,8 @@ Item {
       featuresReset: function() {
         root.store.reset()
         root.lastFeatureIndex = -1
+        root.featureBatches = 0
+        root.featuresBroken = false
         root.calm(root.featuresWanted ? "waiting for the track" : "nothing is drawing from them")
       },
       save: function(moodId) { root.savedMood = moodId; saveTimer.restart() },
@@ -413,8 +417,14 @@ Item {
     try { message = JSON.parse(line) } catch (e) { return }
     if (!message || typeof message.ev !== "string") return
     if (message.ev === "features") {
-      if (!store.add(message.i, message.hop, message.frames)) calm("the measurement was not usable")
+      if (store.add(message.i, message.hop, message.frames)) {
+        featureBatches++
+      } else {
+        featuresBroken = true
+        calm("the measurement was not usable")
+      }
     } else if (message.ev === "nofeatures") {
+      featuresBroken = true
       store.fail(Catalog.plain(message.why, 80))
       calm(store.broken)
     } else {
@@ -460,8 +470,12 @@ Item {
   Timer {
     interval: 40
     repeat: true
-    running: root.playback === "playing" && root.featuresWanted
-    onRunningChanged: if (!running) root.calm(root.playback === "playing" ? "nothing is drawing from them" : "not playing")
+    running: root.playback === "playing" && root.featuresWanted && !root.featuresBroken
+      && (root.featureBatches > 0 || root.fetcher !== null)
+    onRunningChanged: if (!running) root.calm(
+      root.playback !== "playing" ? "not playing"
+      : (!root.featuresWanted ? "nothing is drawing from them"
+      : (root.store.broken || "no measurement for this moment")))
     onTriggered: {
       var t = root.engine.position()
       var now = root.store.at(t)
@@ -560,6 +574,18 @@ Item {
       'check_private "$1"; ' +
       '[ -d "$2" ] || mkdir -m 700 -- "$2"; check_dir "$2"; chmod 700 -- "$2"; check_private "$2"; ' +
       '[ -d "$3" ] || mkdir -m 700 -- "$3"; check_dir "$3"; chmod 700 -- "$3"; check_private "$3"; ' +
+      'printf "%s\\n" "$PPID" > "$3/.pid"; ' +
+      'for stale in "$2"/*; do ' +
+      '  [ "$stale" = "$3" ] && continue; ' +
+      '  [ -d "$stale" ] && [ ! -L "$stale" ] && [ -O "$stale" ] || continue; ' +
+      '  if [ -f "$stale/.pid" ] && [ ! -L "$stale/.pid" ]; then ' +
+      '    owner_pid=$(cat "$stale/.pid" 2>/dev/null || true); ' +
+      '    case "$owner_pid" in [0-9]*) kill -0 "$owner_pid" 2>/dev/null && continue ;; esac; ' +
+      '  elif [ -z "$(find "$stale" -maxdepth 0 -mmin +5 2>/dev/null)" ]; then ' +
+      '    continue; ' +
+      '  fi; ' +
+      '  if ! grep -Fq -- "$stale/" /proc/[0-9]*/cmdline 2>/dev/null; then rm -rf -- "$stale" 2>/dev/null || true; fi; ' +
+      'done; ' +
       'if [ -n "$4" ]; then ' +
       '  if mkdir -p -m 700 -- "$4" && check_dir "$4" && chmod 700 -- "$4" && check_private "$4" ' +
       '     && { [ ! -e "$4/state.json" ] && [ ! -L "$4/state.json" ] || { [ -f "$4/state.json" ] && [ ! -L "$4/state.json" ] && [ -O "$4/state.json" ]; }; }; then ' +

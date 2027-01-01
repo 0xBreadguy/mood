@@ -132,9 +132,11 @@ function build(catalogText, categoriesText) {
     var seconds = typeof raw.seconds === "number" && raw.seconds > 0 && raw.seconds < 3600 ? raw.seconds : 0
     var format = raw.format === undefined ? "mp3" : raw.format
     if (format !== "mp3" && format !== "ogg" && format !== "wav") { out.skipped++; continue }
+    var gainDb = typeof raw.gainDb === "number" && isFinite(raw.gainDb) && raw.gainDb >= -18 && raw.gainDb <= 12
+      ? Math.round(raw.gainDb * 100) / 100 : 0
     var track = { id: raw.id, mood: mood.id, format: format, title: plain(raw.title), creator: plain(raw.creator),
                   page: isHttps(raw.page) ? raw.page : "", license: plain(raw.license, 40),
-                  size: size, seconds: seconds, location: loc }
+                  size: size, seconds: seconds, gainDb: gainDb, location: loc }
     out.tracks[track.id] = track
     mood.tracks.push(track.id)
     count++
@@ -157,5 +159,19 @@ function fetchSpec(track, startFraction) {
     spec.trim = spec.start * track.seconds
     spec.start = 0
   }
+  return spec
+}
+
+// What Mpv.load() needs for the same track: format, resume trim, loudness gain, and pause state.
+function playerSpec(track, startFraction, paused) {
+  var f = fetchSpec(track, startFraction)
+  var spec = {}
+  if (f.format) spec.format = f.format
+  if (f.trim > 0) spec.trim = f.trim
+  if (track && typeof track.gainDb === "number" && isFinite(track.gainDb)
+      && track.gainDb >= -18 && track.gainDb <= 12 && Math.abs(track.gainDb) >= 0.05) {
+    spec.gainDb = track.gainDb
+  }
+  if (paused) spec.paused = true
   return spec
 }

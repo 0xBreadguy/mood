@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { load } from "./load.mjs"
 
-const C = load("Catalog", ["build", "fetchSpec", "plain"])
+const C = load("Catalog", ["build", "fetchSpec", "playerSpec", "plain"])
 const read = name => readFileSync(new URL(`../catalog/${name}`, import.meta.url), "utf8")
 
 const zip = (over = {}) => ({ kind: "zip", archive: "a", name: "x.mp3", header: 100, offset: 140, length: 500, method: 8, crc32: "0123abcd", ...over })
@@ -126,4 +126,17 @@ test("new sources expand the existing moods and only the selected field recordin
     assert.equal(spec.trim, t.seconds / 2)
   }
   assert.equal(C.build(doc([track({ format: "unknown" })]), "{}").skipped, 1)
+})
+
+test("playerSpec carries optional gainDb, resume trim, and paused state without leaking them to fetchSpec", () => {
+  const c = C.build(doc([
+    track({ id: "s:gain", format: "ogg", gainDb: -3.256 }),
+    track({ id: "s:oob", gainDb: 99 }),
+  ]), "{}")
+  assert.equal(c.tracks["s:gain"].gainDb, -3.26)
+  assert.equal(c.tracks["s:oob"].gainDb, 0)
+  assert.equal("gainDb" in C.fetchSpec(c.tracks["s:gain"], 0.25), false)
+  assert.deepEqual(C.playerSpec(c.tracks["s:gain"], 0.25, true),
+    { format: "ogg", trim: 15, gainDb: -3.26, paused: true })
+  assert.deepEqual(C.playerSpec(c.tracks["s:oob"], 0, false), {})
 })

@@ -123,12 +123,16 @@ test("outstanding requests are bounded and cleared across loads", () => {
   assert.deepEqual(s.feed({ request_id: ask.request_id, error: "success", data: 5 }), [])
 })
 
-test("Ogg and WAV loads keep their format and resume filter local to the track", () => {
+test("Ogg and WAV loads keep their format, micro-fade resume, gain, and pause state local to the track", () => {
   const s = M.create()
   for (const format of ["ogg", "wav"]) {
-    const load = trim => s.load(1, "/test", "Nature", { format, trim })[1].command
+    const load = (trim, extra = {}) => s.load(1, "/test", "Nature", { format, trim, ...extra })[1].command
     assert.deepEqual(load(0), ["loadfile", "/test", "replace", -1, { "demuxer-lavf-format": format }])
-    assert.equal(load(2.5)[4].af, "lavfi=[atrim=start=2.500000,asetpts=PTS-STARTPTS]")
+    assert.equal(load(2.5)[4].af, "lavfi=[atrim=start=2.500000,asetpts=PTS-STARTPTS,afade=t=in:d=0.05]")
+    assert.equal(load(2.5, { gainDb: -3.25 })[4].af, "lavfi=[atrim=start=2.500000,asetpts=PTS-STARTPTS,afade=t=in:d=0.05,volume=-3.25dB]")
   }
   assert.deepEqual(s.load(2, "/next", "Zen", {})[1].command, ["loadfile", "/next", "replace"])
+  assert.deepEqual(s.load(3, "/quiet", "Zen", { gainDb: -2.5 })[1].command,
+    ["loadfile", "/quiet", "replace", -1, { af: "lavfi=[volume=-2.50dB]" }])
+  assert.deepEqual(s.load(4, "/paused", "Zen", { paused: true })[4].command, ["set_property", "pause", true])
 })

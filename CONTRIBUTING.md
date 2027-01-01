@@ -50,10 +50,14 @@ Run the checks before calling plugin work done:
 
 ```sh
 node --test test/
+bun run test:tear
 python3 -m unittest discover -s test
 tools/build_catalog.py --check
 tools/box-check.sh
 ```
+
+`package.json` is dev-only (for `@anomaly/tear` model tests) and is not required
+to install or run the plugin on Omarchy.
 
 ## What stays out of Git
 
