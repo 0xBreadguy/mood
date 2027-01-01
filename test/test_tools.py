@@ -212,6 +212,31 @@ class Generator(unittest.TestCase):
             with self.assertRaisesRegex(catalog.CatalogError, "CC0"):
                 catalog.mood_audio(get, {"chillhop"})
 
+    def test_mood_audio_supports_ogg_and_bounded_gain_db(self):
+        index = {"version": 1, "release": catalog.MOOD_AUDIO_TAG, "creator": "mood-audio",
+                 "license": "CC0-1.0", "licenseUrl": catalog.CC0,
+                 "categories": {"nature": "Nature", "orbit": "Orbit"},
+                 "tracks": [
+                     {"id": "mood-audio:soft-rain", "category": "nature", "title": "Soft Rain",
+                      "file": "soft-rain.ogg", "format": "ogg", "gainDb": -1.5,
+                      "size": 900000, "seconds": 90, "crc32": "12345678"},
+                     {"id": "mood-audio:drift", "category": "orbit", "title": "Drift",
+                      "file": "drift.mp3", "gainDb": 0.0,
+                      "size": 3000000, "seconds": 150, "crc32": "87654321"},
+                 ]}
+        raw = json.dumps(index).encode()
+        with mock.patch.object(catalog, "MOOD_AUDIO_SHA256", hashlib.sha256(raw).hexdigest()):
+            _, _, tracks = catalog.mood_audio(lambda _url: (raw, {}), set())
+        self.assertEqual(tracks[0]["format"], "ogg")
+        self.assertEqual(tracks[0]["gainDb"], -1.5)
+        self.assertNotIn("format", tracks[1])
+        self.assertNotIn("gainDb", tracks[1])
+        index["tracks"][0]["gainDb"] = 25
+        bad = json.dumps(index).encode()
+        with mock.patch.object(catalog, "MOOD_AUDIO_SHA256", hashlib.sha256(bad).hexdigest()):
+            with self.assertRaisesRegex(catalog.CatalogError, "gainDb"):
+                catalog.mood_audio(lambda _url: (bad, {}), set())
+
     def test_nature_selection_requires_pinned_cc0_field_recordings(self):
         raw = json.dumps({"sounds": [{"sound_id": key, "license": "CC-BY-4.0"}
                                     for key in catalog.NATURE_SELECTION]}).encode()
@@ -228,7 +253,7 @@ class Generator(unittest.TestCase):
             names = json.load(f)
         doc = json.loads(text)
         summary = catalog.validate(doc, names)
-        self.assertEqual((summary["tracks"], summary["categories"]), (547, 19))
+        self.assertEqual((summary["tracks"], summary["categories"]), (554, 19))
         self.assertEqual(catalog.dump(doc), text, "the file is exactly what the generator writes")
         self.assertNotIn("@", text, "no addresses")
 

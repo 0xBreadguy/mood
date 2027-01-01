@@ -26,7 +26,7 @@ function world(options = {}) {
     timer: (name, ms) => { if (ms < 0) delete w.timers[name]; else w.timers[name] = w.now + ms },
     startPlayer: () => { w.log.push("startPlayer"); w.playerUp = true },
     stopPlayer: () => { w.log.push("stopPlayer"); w.playerUp = false },
-    playerLoad: (seq, title) => w.log.push(`load ${seq} ${title}`),
+    playerLoad: (seq, title, _track, _start, paused) => w.log.push(`load ${seq} ${title}${paused ? " paused" : ""}`),
     playerCommand: c => w.log.push("cmd " + c.join(" ")),
     playerAsk: p => w.log.push("ask " + p),
     startFetcher: (seq, track, start) => { w.fetch = { seq, id: track.id, start }; w.log.push(`fetch ${track.id}`) },
@@ -429,4 +429,107 @@ test("duration is reset across tracks", () => {
   assert.equal(w.e.duration, 240)
   w.e.skip()
   assert.equal(w.e.duration, 0)
+})
+
+test("rapid double-toggle before mpv confirms pause flips intent cleanly", () => {
+  const w = world()
+  w.playThrough()
+  w.e.toggle()
+  assert.equal(w.e.wantPlay, false)
+  assert.equal(w.log.at(-1), "cmd set_property pause true")
+  // Second click arrives before mpv echoes property-change: pause=true.
+  w.e.toggle()
+  assert.equal(w.e.wantPlay, true)
+  assert.equal(w.log.at(-1), "cmd set_property pause false")
+  // Same in reverse from paused: play then immediate pause before mpv echoes.
+  w.e.pause(); w.e.onPlayer({ type: "pause", value: true })
+  w.e.toggle()
+  assert.equal(w.e.wantPlay, true)
+  assert.equal(w.log.at(-1), "cmd set_property pause false")
+  w.e.toggle()
+  assert.equal(w.e.wantPlay, false)
+  assert.equal(w.log.at(-1), "cmd set_property pause true")
+})
+
+test("playerPaused resets across player release so a new mpv never starts stuck paused", () => {
+  const w = world()
+  w.playThrough()
+  w.e.pause(); w.e.onPlayer({ type: "pause", value: true })
+  w.advance(E.RELEASE_MS)
+  w.e.onPlayerExit({ expected: true })
+  assert.equal(w.e.playerPaused, false)
+  w.e.play(); w.advance(0); w.playerReady()
+  // Even if started arrives before an explicit pause=false property change, we play.
+  w.e.onFetcher(w.fetch.seq, { ev: "ready" })
+  w.e.onPlayer({ type: "started", seq: w.fetch.seq })
+  assert.equal(w.e.status, "playing")
+})
+
+test("mid-track playback-restart preserves elapsed playback position", () => {
+  const w = world()
+  const seq = w.playThrough()
+  w.advance(4000)
+  assert.ok(Math.abs(w.e.position() - 4) < 0.01)
+  w.e.onPlayer({ type: "started", seq })
+  assert.ok(Math.abs(w.e.position() - 4) < 0.01)
+})
+
+test("media-key previous while paused with no history reloads paused without unpausing", () => {
+  const w = world()
+  const seq = w.playThrough()
+  w.e.pause(); w.e.onPlayer({ type: "pause", value: true })
+  w.e.onPlayer({ type: "jump", seq, dir: -1 })
+  w.advance(0)
+  w.e.onFetcher(w.fetch.seq, { ev: "ready" })
+  assert.ok(w.log.at(-1).endsWith(" paused"))
+  // Calling play() during that paused reload unpauses mpv so playback isn't lost.
+  w.e.play()
+  assert.equal(w.log.at(-1), "cmd set_property pause false")
+  w.e.onPlayer({ type: "started", seq: w.fetch.seq })
+  assert.equal(w.e.wantPlay, true, "unpausePending preserves wantPlay until mpv echoes pause=false")
+  w.e.onPlayer({ type: "pause", value: false })
+  assert.equal(w.e.status, "playing")
+})
+
+test("outside pause during buffering is respected and resumes in one toggle", () => {
+  const w = world()
+  w.e.play(); w.advance(0); w.playerReady()
+  w.e.onFetcher(w.fetch.seq, { ev: "ready" })
+  const cmdsBefore = w.log.length
+  w.e.onPlayer({ type: "pause", value: true })
+  w.e.onPlayer({ type: "started", seq: w.fetch.seq })
+  assert.equal(w.e.status, "paused")
+  assert.equal(w.e.wantPlay, false)
+  assert.equal(w.log.length, cmdsBefore, "must not undo an external pause on started")
+  w.e.toggle()
+  assert.equal(w.e.wantPlay, true)
+  assert.equal(w.log.at(-1), "cmd set_property pause false")
+})
+
+test("toggle after player dies mid-resume resumes in one click", () => {
+  const w = world()
+  w.playThrough()
+  w.e.pause(); w.e.onPlayer({ type: "pause", value: true })
+  w.e.play()
+  w.e.onPlayerExit({ expected: false, missing: false })
+  assert.equal(w.e.status, "paused")
+  assert.equal(w.e.released, true)
+  w.e.toggle()
+  assert.equal(w.e.status, "loading")
+})
+
+test("user-initiated retry or mood switch resets failure backoff", () => {
+  const w = world()
+  w.e.play(); w.advance(0); w.playerReady()
+  for (let i = 0; i < 4; i++) {
+    w.e.onFetcher(w.fetch.seq, { ev: "error", kind: "offline", detail: "x" })
+    w.advance(E.BACKOFF_MS[i])
+  }
+  w.e.onFetcher(w.fetch.seq, { ev: "error", kind: "offline", detail: "x" })
+  assert.equal(w.e.status, "offline")
+  assert.ok(w.e.attempts >= 5)
+  w.e.toggle(); w.advance(0)
+  assert.equal(w.e.attempts, 0)
+  w.e.onFetcher(w.fetch.seq, { ev: "error", kind: "offline", detail: "x" })
+  assert.equal(w.e.retryInMs(), E.BACKOFF_MS[0])
 })

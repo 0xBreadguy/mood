@@ -451,8 +451,7 @@ def track_zip(spec, opener=http_open, counter=None):
             or (method == 0 and length != size)):
         raise FetchError("source", "invalid archive track spec")
     with opener(spec["url"], header, offset + length - 1) as resp:
-        encoding = (resp.headers.get("Content-Encoding") or "").strip().lower()
-        if encoding not in ("", "identity"):
+        if not _check_identity_encoding(resp.headers):
             raise FetchError("source", "unexpected content encoding")
         got = content_range(resp)
         if resp.status != 206 or not got:

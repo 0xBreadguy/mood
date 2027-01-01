@@ -3,9 +3,9 @@ import qs.Commons
 
 // Tine — a wordless acoustic comb for mood on the Omarchy bar.
 //
-// Each catalog mood is a physical tine on a quarter-marked vernier rail
-// (landmarks at 0, 4, 8, 12 for 13 moods). Playback state reshapes the comb
-// itself so all six states read without motion or colour:
+// Each catalog mood is a physical tine on a quarter-marked vernier rail.
+// Playback state reshapes the comb itself so all six states read without motion
+// or colour:
 //
 //   stopped   flat comb with a single slender resting needle at the mood
 //   loading   detached floating beads in a sine arc above a quiet rail
@@ -74,10 +74,10 @@ Item {
   // ---- comb geometry -------------------------------------------------------
 
   readonly property int moodCount: mood.moods ? mood.moods.length : 0
-  readonly property int tineCount: moodCount === 0 ? 13 : (moodCount <= 17 ? moodCount : 15)
+  readonly property int tineCount: moodCount === 0 ? 19 : (moodCount <= 21 ? moodCount : 15)
   readonly property int activeIndex: {
     if (moodCount <= 1) return 0
-    if (moodCount <= 17) return Math.max(0, Math.min(tineCount - 1, mood.moodIndex))
+    if (moodCount <= 21) return Math.max(0, Math.min(tineCount - 1, mood.moodIndex))
     return Math.round(mood.moodIndex * (tineCount - 1) / (moodCount - 1))
   }
   readonly property int landmarkStep: tineCount >= 9 ? Math.max(3, Math.round((tineCount - 1) / 3)) : 0
@@ -162,8 +162,8 @@ Item {
   onActiveIndexChanged: if (!naming) lastIndex = activeIndex
   ParallelAnimation {
     id: nameGlider
-    NumberAnimation { id: glideLeft; target: surface; property: "labelLeft"; duration: 120; easing.type: Easing.OutCubic }
-    NumberAnimation { id: glideWidth; target: surface; property: "labelWidth"; duration: 120; easing.type: Easing.OutCubic }
+    NumberAnimation { id: glideLeft; target: surface; property: "labelLeft"; duration: Style.duration(120); easing.type: Easing.OutCubic }
+    NumberAnimation { id: glideWidth; target: surface; property: "labelWidth"; duration: Style.duration(120); easing.type: Easing.OutCubic }
   }
 
   // Room borrowed beyond the resting width, only for a name that needs it.

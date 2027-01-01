@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install audio and TLS test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg mpv openssl
+
+      - name: Node unit and contract tests
+        run: node --test test/*.test.mjs
+
+      - name: Playback state-machine model tests (tear)
+        run: |
+          bun install --frozen-lockfile
+          bun run test:tear
+
+      - name: Python fetcher and catalog tests (zero skips)
+        run: |
+          python3 -c '
+          import sys, unittest
+          suite = unittest.defaultTestLoader.discover("test")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.skipped or result.testsRun == 0:
+              sys.exit(1)
+          '
+
+      - name: Catalog integrity check
+        run: python3 tools/build_catalog.py --check

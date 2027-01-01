@@ -86,7 +86,7 @@ away
 check "the plugin loads and plays nothing by itself" "$(field .state)" stopped
 count=$(field .mood.of)
 check "nineteen moods" "$count" 19
-check "547 tracks in the catalog" "$(field .catalog.tracks)" 547
+check "554 tracks in the catalog" "$(field .catalog.tracks)" 554
 check "no player process while stopped" "$(inbox 'pgrep -c -x mpv')" 0
 shot state-stopped
 
@@ -122,13 +122,18 @@ pause_for 2500ms
 check "it is a mood-audio track" "$(field '.track.id | split(":")[0]')" mood-audio
 check "its checksum matched" "$(field .data.lastTrackVerified)" true
 ipc "set nature" >/dev/null
-expect_state "a field recording plays as WAV" playing
-check "it is a Nature recording" "$(field '.track.id | split(":")[0]')" leminno
+expect_state "a Nature fieldscape plays (Ogg or WAV)" playing
+nature_src=$(field '.track.id | split(":")[0]')
+if [ "$nature_src" = "mood-audio" ] || [ "$nature_src" = "leminno" ]; then
+  ok "it is a Nature recording ($nature_src)"
+else
+  bad "it is a Nature recording (got $nature_src)"
+fi
 for _ in $(seq 1 40); do
   [ "$(field .features.available)" = true ] && break
   pause_for 250ms
 done
-check "WAV features are published" "$(field .features.available)" true
+check "Nature features are published" "$(field .features.available)" true
 ipc "set lo-fi" >/dev/null
 expect_state "a direct link from the Internet Archive plays" playing
 pause_for 2500ms
@@ -288,7 +293,7 @@ check "with the axes swapped, a wheel notch down steps the mood" "$(field .mood.
 setting moodScroll sideways
 setting animation steady; pause_for 500ms
 check "the steady variant stops the measuring" "$(field .features.wanted)" false
-setting animation follow; setting highlight theme; away
+setting animation ''; setting highlight theme; away
 
 # ---- media keys, by the route the keys take
 until_state playing 15

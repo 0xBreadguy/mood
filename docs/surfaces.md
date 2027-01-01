@@ -47,7 +47,7 @@ commented line by line. In short:
 | | |
 | --- | --- |
 | `state` | `stopped`, `loading`, `playing`, `paused`, `failed` or `offline`. `failure` says why for the last two. |
-| `moods`, `moodIndex`, `moodLabel` | The categories in stepping order (`{ id, label, count }`), and which is current. Thirteen today, labels up to 24 characters, and stepping wraps. |
+| `moods`, `moodIndex`, `moodLabel` | The categories in stepping order (`{ id, label, count }`), and which is current. Nineteen today, labels up to 24 characters, and stepping wraps. |
 | `nameShowing`, `nameText`, `nameDirection` | The name-after-switch moment: true for about 1.5 s after any mood change. Direction is +1, -1, or 0 when picked by name. |
 | `skipped(direction)`, `moodChanged(direction, label)`, `refused(what)`, `failed(kind)` | Events. A refusal (`back` with nothing earlier) must be shown, not swallowed. |
 | `trackSerial` | Goes up by one each time a new track is actually heard. |

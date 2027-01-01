@@ -18,7 +18,7 @@
 //
 // Effects (fx):
 //   now() -> ms                       timer(name, ms)  ms < 0 cancels
-//   startPlayer() / stopPlayer()      playerLoad(seq, title, track, startFraction)
+//   startPlayer() / stopPlayer()      playerLoad(seq, title, track, startFraction, startPaused)
 //   playerCommand([..])               playerAsk(property)
 //   startFetcher(seq, track, startFraction) / stopFetcher()
 //   featuresReset()                   save(moodId)
@@ -38,7 +38,7 @@ function create(fx, catalog, deps, options) {
   var o = options || {}
   var e = {
     status: "stopped", wantPlay: false, moodIndex: 0,
-    seq: 0, loadedSeq: -1, playingSeq: -1, player: "down", playerPaused: false,
+    seq: 0, loadedSeq: -1, playingSeq: -1, player: "down", playerPaused: false, unpausePending: false,
     failure: null, attempts: 0, sourceFails: 0, skipOnRetry: false, retryAt: 0,
     released: false, resumeFraction: 0, startFraction: 0, fetchFailure: null,
     posBase: 0, posWall: 0, posRunning: false, duration: 0,
@@ -100,6 +100,7 @@ function create(fx, catalog, deps, options) {
     fx.stopFetcher()
     if (e.player === "ready" && e.loadedSeq >= 0) fx.playerCommand(["stop"])
     e.loadedSeq = -1
+    e.unpausePending = false
     e.posRunning = false
     e.duration = 0
     e.released = false
@@ -159,6 +160,7 @@ function create(fx, catalog, deps, options) {
       fx.timer("sync", -1)
       fx.timer("release", RELEASE_MS)
     } else {
+      if (e.posRunning) e.posBase = position()
       e.posWall = fx.now()
       e.posRunning = true
       e.status = "playing"
@@ -171,12 +173,23 @@ function create(fx, catalog, deps, options) {
   // ---- commands ------------------------------------------------------------
 
   e.play = function() {
+    var wasWanting = e.wantPlay
     e.wantPlay = true
-    if (e.status === "playing" || e.status === "loading") return
-    if (e.status === "paused" && !e.released && e.loadedSeq === e.seq && e.player === "ready") {
-      fx.playerCommand(["set_property", "pause", false])
+    if (e.status === "loading" || e.status === "playing") {
+      if ((!wasWanting || e.playerPaused) && e.loadedSeq === e.seq && e.player === "ready") {
+        if (e.status === "loading") e.unpausePending = true
+        fx.playerCommand(["set_property", "pause", false])
+        fx.changed()
+      }
       return
     }
+    if (e.status === "paused" && !e.released && e.loadedSeq === e.seq && e.player === "ready") {
+      fx.playerCommand(["set_property", "pause", false])
+      fx.changed()
+      return
+    }
+    e.attempts = 0
+    e.sourceFails = 0
     var fraction = e.status === "paused" && e.released ? e.resumeFraction : 0
     var q = queue()
     if (q && q.current() === null) q.next()
@@ -186,7 +199,9 @@ function create(fx, catalog, deps, options) {
 
   e.pause = function() {
     e.wantPlay = false
-    if (e.status === "playing") {
+    e.unpausePending = false
+    if (e.status === "playing"
+        || (e.status === "paused" && !e.released && e.loadedSeq === e.seq && e.player === "ready")) {
       fx.playerCommand(["set_property", "pause", true])
     } else if (e.status === "loading" || e.status === "failed" || e.status === "offline") {
       drop()
@@ -197,7 +212,8 @@ function create(fx, catalog, deps, options) {
   }
 
   e.toggle = function() {
-    if (e.status === "playing" || e.status === "loading") e.pause()
+    if (e.status === "loading" || (e.status === "playing" && e.wantPlay)
+        || (e.status === "paused" && !e.released && e.wantPlay)) e.pause()
     else e.play()
   }
 
@@ -205,8 +221,10 @@ function create(fx, catalog, deps, options) {
     e.wantPlay = false
     drop()
     e.failure = null
+    e.attempts = 0
+    e.sourceFails = 0
     e.status = "stopped"
-    if (e.player !== "down") { e.player = "down"; fx.stopPlayer() }
+    if (e.player !== "down") { e.player = "down"; e.playerPaused = false; fx.stopPlayer() }
     fx.changed()
   }
 
@@ -215,6 +233,8 @@ function create(fx, catalog, deps, options) {
     if (!q || q.size() === 0) { fx.emit("refused", "skip"); return false }
     q.next()
     e.wantPlay = true
+    e.attempts = 0
+    e.sourceFails = 0
     fx.emit("skipped", 1)
     startLoad(COALESCE_MS, 0)
     fx.changed()
@@ -228,6 +248,8 @@ function create(fx, catalog, deps, options) {
       return false
     }
     e.wantPlay = true
+    e.attempts = 0
+    e.sourceFails = 0
     fx.emit("skipped", -1)
     startLoad(COALESCE_MS, 0)
     fx.changed()
@@ -237,6 +259,8 @@ function create(fx, catalog, deps, options) {
   function setMoodIndex(index, direction) {
     if (index === e.moodIndex || !catalog.moods[index]) return false
     e.moodIndex = index
+    e.attempts = 0
+    e.sourceFails = 0
     var m = mood()
     fx.save(m.id)
     e.nameText = m.label
@@ -292,7 +316,7 @@ function create(fx, catalog, deps, options) {
     } else if (name === "watchdog") {
       if (e.status === "loading") {
         var ready = e.player === "ready"
-        if (!ready && e.player !== "down") { e.player = "down"; fx.stopPlayer() }
+        if (!ready && e.player !== "down") { e.player = "down"; e.playerPaused = false; fx.stopPlayer() }
         fail(ready ? "offline" : "player",
              ready ? "no sound arrived in time" : "the player did not start")
       }
@@ -306,6 +330,7 @@ function create(fx, catalog, deps, options) {
       }
       e.loadedSeq = -1
       e.player = "down"
+      e.playerPaused = false
       fx.stopPlayer()
     } else if (name === "name") {
       e.nameShowing = false
@@ -315,6 +340,7 @@ function create(fx, catalog, deps, options) {
 
   e.onPlayerReady = function() {
     e.player = "ready"
+    e.playerPaused = false
     if (e.status === "loading") beginFetch()
     else fx.timer("release", IDLE_RELEASE_MS)
     fx.changed()
@@ -324,6 +350,7 @@ function create(fx, catalog, deps, options) {
   e.onPlayerExit = function(info) {
     var wasUp = e.player !== "down"
     e.player = "down"
+    e.playerPaused = false
     if (info && info.expected) { e.loadedSeq = -1; fx.changed(); return }
     if (e.status === "paused" && wasUp) {
       e.resumeFraction = fractionNow()
@@ -342,7 +369,7 @@ function create(fx, catalog, deps, options) {
     if (msg.ev === "ready") {
       if (e.status === "loading" && e.player === "ready") {
         e.loadedSeq = seq
-        fx.playerLoad(seq, mood() ? mood().label : "mood", track(), e.startFraction)
+        fx.playerLoad(seq, mood() ? mood().label : "mood", track(), e.startFraction, !e.wantPlay)
       }
     } else if (msg.ev === "first") {
       e.firstByteMs = Number(msg.ms) || 0
@@ -375,6 +402,7 @@ function create(fx, catalog, deps, options) {
     if (!ev) return
     if (ev.type === "pause") {
       e.playerPaused = ev.value
+      if (!ev.value) e.unpausePending = false
       if (e.loadedSeq === e.seq && e.playingSeq === e.seq && (e.status === "playing" || e.status === "paused")
           && (e.status === "paused") !== ev.value) {
         e.wantPlay = !ev.value
@@ -393,6 +421,7 @@ function create(fx, catalog, deps, options) {
         e.posBase = 0
       }
       if (!e.wantPlay && !e.playerPaused) fx.playerCommand(["set_property", "pause", true])
+      if (e.playerPaused && !e.unpausePending) e.wantPlay = false
       setPaused(!e.wantPlay || e.playerPaused)
     } else if (ev.type === "ended") {
       if (ev.seq !== e.seq) return
